@@ -51,6 +51,8 @@ It keeps the title, text, photos, and charts, and drops menus, ads, pop-ups, and
 - **Windows:** double-click `tools/web-to-pdf.bat`, paste the address, and press Enter. When the PDF is done, it asks whether you want to convert another website.
 - **Command line:** `python tools/web_to_pdf.py URL [-o file.pdf] [--open]`. Add `--full` to print the whole page as the site shows it, if the clean version misses something.
 
+If the cleaned-up version comes out nearly empty (under 300 characters of text), the tool warns you and saves the whole page instead, so you never get a blank PDF.
+
 It needs Python and Microsoft Edge or Google Chrome. PDFs go in the `Patterns` folder by default.
 
 ## Code layout
