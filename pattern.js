@@ -9,6 +9,8 @@
  * from app.js ($, el, toast, save, current, changed, remember, bumpRow, undo, ...) once the page has loaded.
  */
 
+// Every getDocument() call passes isEvalSupported: false, so a crafted PDF (e.g. from someone else's
+// project file) can't run code through pdf.js's font compiler (CVE-2024-4367 in pdf.js before 4.2.67).
 const PATTERN_DB = 'stitch-keeper';
 const PATTERN_STORE = 'patterns';
 const DEFAULT_BAR = { page: 0, y: 0.1, h: 0.04 };
@@ -137,7 +139,7 @@ async function showPattern(p) {
   try {
     const [pdfjs, file] = await Promise.all([loadPdfJs(), getPatternFile(p.id)]);
     if (!file) throw new Error('PDF not stored on this device');
-    const doc = await pdfjs.getDocument({ data: new Uint8Array(file.data) }).promise;
+    const doc = await pdfjs.getDocument({ data: new Uint8Array(file.data), isEvalSupported: false }).promise;
     if (viewer.token !== token) { doc.destroy(); return; }
     viewer.doc = doc;
     await buildPages(token);
@@ -486,7 +488,7 @@ async function attachPattern(file) {
     const pdfjs = await loadPdfJs();
     const data = await file.arrayBuffer();
     // Check it really is a PDF and count its pages (pass a copy; pdf.js takes ownership).
-    const doc = await pdfjs.getDocument({ data: new Uint8Array(data.slice(0)) }).promise;
+    const doc = await pdfjs.getDocument({ data: new Uint8Array(data.slice(0)), isEvalSupported: false }).promise;
     const pageCount = doc.numPages;
     const info = await analyzePattern(doc);
     doc.destroy();

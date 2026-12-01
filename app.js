@@ -1,5 +1,8 @@
 'use strict';
 
+// Report anything the Content-Security-Policy (index.html) blocks, so the tests catch a policy that's too strict.
+document.addEventListener('securitypolicyviolation', (e) => console.error(`Blocked by the security policy: ${e.violatedDirective} ${e.blockedURI}`));
+
 /* ---------- Storage ---------- */
 
 const STORAGE_KEY = 'stitch-keeper:v1';
@@ -210,12 +213,16 @@ function parsePositiveInt(value) {
 
 let toastTimer;
 // The toast stays in the page (just invisible) so screen readers reliably announce it.
-function toast(message) {
+// toast('Done', { action: 'Undo', run: fn }) adds a button and stays up longer.
+function toast(message, { action, run } = {}) {
   const t = $('#toast');
   t.textContent = message;
+  if (action) {
+    t.append(' ', el('button', { type: 'button', class: 'toast-action', text: action, onclick: () => { t.classList.remove('show'); run(); } }));
+  }
   t.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { t.classList.remove('show'); }, 2600);
+  toastTimer = setTimeout(() => { t.classList.remove('show'); }, action ? 8000 : 2600);
 }
 
 // Is this counter on one of its "remind me" rows right now?
@@ -539,6 +546,7 @@ function openProjectDialog(id) {
   form.reset();
   $('#project-dialog-title').textContent = p ? 'Edit project' : 'New project';
   $('#delete-project-btn').hidden = !p;
+  $('#send-project-box').hidden = !p;
   form.elements.name.value = p ? p.name : '';
   $('#project-dialog').showModal();
 }
@@ -825,20 +833,8 @@ $('#export-btn').addEventListener('click', async () => {
   // Undo steps aren't needed in a backup and only make it bigger.
   const data = { ...state, exported: Date.now(), projects: state.projects.map((p) => ({ ...p, history: [] })) };
   const name = `stitch-keeper-backup-${new Date().toISOString().slice(0, 10)}.json`;
-  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
   try {
-    // Download links are unreliable in iPhone/iPad home-screen apps; the share sheet ("Save to Files") works.
-    const file = new File([blob], name, { type: 'application/json' });
-    if (isIOS && navigator.canShare && navigator.canShare({ files: [file] })) {
-      await navigator.share({ files: [file], title: 'Stitch Keeper backup' });
-    } else {
-      const url = URL.createObjectURL(blob);
-      const a = el('a', { href: url, download: name });
-      document.body.append(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-    }
+    await deliverFile(JSON.stringify(data, null, 2), name, 'Stitch Keeper backup', isIOS);
     try { localStorage.setItem(LAST_BACKUP_KEY, String(Date.now())); } catch (err) { /* ignore */ }
     showLastBackup();
   } catch (err) {
@@ -846,13 +842,33 @@ $('#export-btn').addEventListener('click', async () => {
   }
 });
 
+// Saves a JSON file: through the share sheet when `share` is true and the device can share
+// files, otherwise as a download. Throws AbortError when the share sheet is closed.
+async function deliverFile(json, name, title, share) {
+  const blob = new Blob([json], { type: 'application/json' });
+  // Download links are unreliable in iPhone/iPad home-screen apps; the share sheet ("Save to Files") works.
+  const file = new File([blob], name, { type: 'application/json' });
+  if (share && navigator.canShare && navigator.canShare({ files: [file] })) {
+    await navigator.share({ files: [file], title });
+    return;
+  }
+  const url = URL.createObjectURL(blob);
+  const a = el('a', { href: url, download: name });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 $('#import-input').addEventListener('change', async (e) => {
   const file = e.target.files[0];
   e.target.value = '';
   if (!file) return;
   let data;
   try {
-    data = migrate(JSON.parse(await file.text()));
+    const doc = JSON.parse(await file.text());
+    if (isBundle(doc)) { await importProjectFile(doc); return; } // a project file picked by mistake: add it
+    data = migrate(doc);
   } catch (err) {
     toast(err && /newer version/.test(err.message) ? err.message : "That file doesn't look like a Stitch Keeper backup.");
     return;
@@ -870,6 +886,162 @@ $('#import-input').addEventListener('change', async (e) => {
   route();
   reconcilePatterns();
   toast(`Backup restored (${count} project${count === 1 ? '' : 's'})`);
+});
+
+/* ---------- Project files (send one project, with its PDF, to another device) ---------- */
+
+async function projectBundle(p) {
+  if (p.id === currentId) flushNotes();
+  storeSection(p);
+  let pdf = null;
+  if (p.pattern) {
+    try { pdf = await getPatternFile(p.id); } catch (err) { console.warn('Could not read the pattern', err); }
+  }
+  return makeBundle(p, pdf && pdf.data ? pdf : null, SCHEMA_VERSION);
+}
+
+$('#send-project-btn').addEventListener('click', async () => {
+  const p = projectById(editingProjectId);
+  if (!p) return;
+  // Keep a new name typed before tapping Send (the file is named after the project).
+  const name = $('#project-form').elements.name.value.trim();
+  if (name && name !== p.name) { p.name = name; changed(p); }
+  $('#project-dialog').close();
+  toast('Getting the file ready…');
+  try {
+    const bundle = await projectBundle(p);
+    // Phones and tablets get the share sheet (Quick Share, Drive, email, ...); a PC saves the file.
+    const share = isIOS || matchMedia('(pointer: coarse)').matches;
+    await deliverFile(JSON.stringify(bundle), bundleFileName(p.name), p.name, share);
+    toast(p.pattern && !bundle.pdf
+      ? "Saved, but the pattern PDF couldn't be read, so it isn't in the file."
+      : 'Saved. Open it on the other device: ⋯ → Add a project from a file.');
+  } catch (err) {
+    if (err && err.name !== 'AbortError') toast("Couldn't save the project file.");
+  }
+});
+
+// Asks what to do when this device already has the project in a file: 'replace', 'copy' (keep both), or null.
+function askReplace(here, incoming, exported) {
+  const when = (t) => {
+    if (!t) return 'unknown';
+    const d = new Date(t);
+    const time = d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+    return d.toDateString() === new Date().toDateString()
+      ? `today, ${time}`
+      : `${d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}, ${time}`;
+  };
+  $('#replace-title').textContent = `Replace “${here.name}”?`;
+  $('#replace-here').textContent = `${projectSummary(here)} · last changed ${when(here.updated)}`;
+  $('#replace-file').textContent = `${projectSummary(incoming)} · sent ${when(exported)}`;
+  // Counted here after the file was made? Then replacing would lose those rows.
+  $('#replace-warning').hidden = !(exported && here.updated > exported);
+  const dialog = $('#replace-dialog');
+  return new Promise((resolve) => {
+    const done = (choice) => { dialog.removeEventListener('close', onClose); dialog.close(); resolve(choice); };
+    const onClose = () => done(null); // Esc
+    dialog.addEventListener('close', onClose);
+    dialog.querySelectorAll('[data-choice]').forEach((btn) => { btn.onclick = () => done(btn.dataset.choice || null); });
+    dialog.showModal();
+  });
+}
+
+// Stores (or removes) a project's PDF; returns false, after telling the user, if it couldn't.
+async function storePdf(id, pdf) {
+  try {
+    if (pdf) await putPatternFile(id, { name: pdf.name, data: pdf.data });
+    else await deletePatternFile(id);
+    return true;
+  } catch (err) {
+    toast(err && err.name === 'QuotaExceededError'
+      ? 'Not enough storage space on this device for the pattern PDF.'
+      : "The pattern PDF couldn't be stored on this device.");
+    return false;
+  }
+}
+
+// doc: a parsed project file. Adds the project, or (after asking) replaces the copy already here
+// or keeps both. A replaced copy can be brought back with Undo.
+async function importProjectFile(doc) {
+  let bundle, p;
+  try {
+    bundle = readBundle(doc);
+    p = migrate({ version: bundle.schema, projects: [bundle.project] }).projects[0];
+    if (!p) throw new Error('This project file is damaged (no project in it).');
+  } catch (err) {
+    toast(/newer version/.test(err.message)
+      ? 'This project file was made by a newer version of Stitch Keeper. Update the app and try again.'
+      : err.message);
+    return false;
+  }
+  p.history = []; // undo steps from a file aren't checked like the rest, and aren't needed
+  if (!bundle.pdf) p.pattern = null;
+
+  let index = state.projects.findIndex((x) => x.id === p.id);
+  let old = null, oldPdf = null;
+  if (index >= 0) {
+    const here = state.projects[index];
+    if (here.id === currentId) flushNotes();
+    storeSection(here);
+    const choice = await askReplace(here, p, bundle.exported);
+    if (!choice) return false;
+    if (choice === 'copy') {
+      p.id = newId();
+      p.name = `${p.name} (copy)`;
+      index = -1;
+    } else {
+      old = here;
+      try { oldPdf = (await getPatternFile(here.id)) || null; } catch (err) { oldPdf = null; }
+      try { localStorage.setItem('stitch-keeper:before-import', JSON.stringify(here)); } catch (err) { /* no room; Undo still works */ }
+    }
+  }
+
+  if (viewer.projectId === p.id) closePatternDoc();
+  if (!(await storePdf(p.id, bundle.pdf))) return false;
+  // Dated when the file was made, so if it's sent again unchanged, the next replace question shows no warning,
+  // and counting here afterwards shows as newer.
+  p.updated = bundle.exported || Date.now();
+  if (index >= 0) state.projects[index] = p; else state.projects.push(p);
+  if (!save()) {
+    // Put things back the way they were.
+    if (index >= 0) state.projects[index] = old; else state.projects.pop();
+    await storePdf(p.id, index >= 0 ? oldPdf : null);
+    return false;
+  }
+  if ($('#menu-dialog').open) $('#menu-dialog').close();
+  openProject(p.id);
+  if (old) {
+    toast(`“${p.name}” replaced`, { action: 'Undo', run: () => undoImport(old, oldPdf) });
+  } else {
+    toast(`“${p.name}” added`);
+  }
+  return true;
+}
+
+// Brings back the copy a project file replaced.
+async function undoImport(old, oldPdf) {
+  const index = state.projects.findIndex((x) => x.id === old.id);
+  if (index < 0) return;
+  if (viewer.projectId === old.id) closePatternDoc();
+  if (!(await storePdf(old.id, oldPdf))) return;
+  const replaced = state.projects[index];
+  state.projects[index] = old;
+  if (!save()) { state.projects[index] = replaced; return; }
+  openProject(old.id);
+  toast(`“${old.name}” is back as it was`);
+}
+
+$('#project-file-input').addEventListener('change', async (e) => {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  let doc;
+  try { doc = JSON.parse(await file.text()); } catch (err) { doc = null; }
+  if (doc && !isBundle(doc) && Array.isArray(doc.projects)) {
+    toast('That’s a backup file. Use “Restore from backup…” for it.');
+    return;
+  }
+  await importProjectFile(doc);
 });
 
 /* ---------- Keep screen on ---------- */

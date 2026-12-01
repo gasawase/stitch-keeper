@@ -3,6 +3,9 @@
 *.pdf
 # ...except the tiny made-up test patterns (tests/fixtures/make-fixtures.mjs writes them)
 !tests/fixtures/*.pdf
+# Project files and backups can hold a pattern PDF inside them (as text), so keep them out too
+*Stitch Keeper*.json
+stitch-keeper-backup-*.json
 
 # Screenshots from `node tests/run.mjs --shots`
 tests/output/

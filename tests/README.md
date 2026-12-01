@@ -38,6 +38,8 @@ so nothing else needs to be running.
 | `06-sizes` | Size detection, marks, "only" sections, fading or hiding other sizes, tapping a number to make a counter, goal, or note, the gauge from the pattern |
 | `07-real-patterns` | Your own patterns in `Patterns/` (skipped when they're not there, e.g. on another computer) |
 | `08-ipad-layout` | The iPad layout at 1024×1366 |
+| `09-send-project` | Sending a project with its PDF as a file, adding it on another device, the replace question (Replace, Keep both, Cancel, Undo), a failed save, refusing wrong files |
+| `10-security` | The Content-Security-Policy and safe PDF opening |
 
 ## Writing a browser test
 

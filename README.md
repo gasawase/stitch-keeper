@@ -32,6 +32,14 @@ A knitting companion web app for phone and tablet: a row counter and a pattern v
 
 **Data**
 - Everything stays on the device. Backup and restore use a file from the ⋯ menu. Pattern PDFs aren't included in backups.
+- **Send a project to another device**, PDF and all: set a pattern up on the PC (size, sections, counters, bar), then ✎ → *Send to another device* saves one file
+  (`<name> - Stitch Keeper.json`). Get it to the phone with Quick Share, Google Drive, email, or a cable, and open it there with ⋯ → *Add a project from a file*.
+  If the phone already has the project, it shows both copies side by side ("Row 42 · last changed today" and "Row 12 · sent Nov 28"), warns if you've counted
+  on the phone since the file was made, and lets you **Replace**, **Keep both**, or **Cancel**. A replaced copy comes back with **Undo**.
+  Phones and tablets send through the share sheet; a PC saves the file. Knit on one device at a time and send the project back when you switch.
+  The file holds the copyrighted PDF, so keep it to your own devices. Project files and backups are in `.gitignore`.
+- **Safety:** project files can come from other people, so a Content-Security-Policy in `index.html` lets only the app's own scripts run,
+  and pdf.js opens every PDF with `isEvalSupported: false`.
 - Saved data is versioned (`SCHEMA_VERSION` and `migrate()` in `app.js`), so older saves and backups upgrade automatically.
 
 ## Running it
@@ -58,6 +66,7 @@ It needs Python and Microsoft Edge or Google Chrome. PDFs go in the `Patterns` f
 - `app.js`: projects, sections, counters, undo, storage, backup
 - `sizes.js`: reading size lists, "Sizes … only" sections, the gauge, and what a number means (no DOM, so it's unit tested in Node)
 - `pattern.js`: the PDF viewer, highlight bar, size marks, PDF storage
+- `transfer.js`: the project file for sending one project and its PDF to another device (no DOM, unit tested in Node)
 - `tests/`: automated tests (see [tests/README.md](tests/README.md))
 - `sw.js`: the offline cache
 - `lib/pdfjs`: pdf.js 3.11.174, chosen so older iPads are supported
@@ -68,8 +77,4 @@ It needs Python and Microsoft Edge or Google Chrome. PDFs go in the `Patterns` f
 3. ~~Tailored to a real pattern (sections, repeat totals, reminders, size highlighting, gauge)~~ ✅
 4. Ravelry: load projects and patterns from your Ravelry account
 
-Ideas from the code reviews that haven't been done yet:
-- Switch to ES modules and add `node --test` unit tests for the pure logic (migrate, counters, size regex)
-- Put every state change through one `commit()` entry point
-- Optionally include pattern PDFs in backups
-- Detect gauge from the pattern text to pre-fill the calculator
+Planned features and ideas live in [docs/todo.md](docs/todo.md).

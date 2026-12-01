@@ -195,6 +195,8 @@ dialog form, .dialog-body { padding: 20px; display: grid; gap: 14px; }
 dialog label { display: grid; gap: 6px; font-weight: 600; }
 dialog label.toggle { display: flex; margin: 0; }
 .hint { color: var(--muted); font-weight: 400; font-size: 0.85rem; margin: 0; }
+#send-project-box:not([hidden]) { display: grid; gap: 6px; margin-top: 14px; }
+#menu-dialog .file-btn + h2 { padding-top: 14px; border-top: 1px solid var(--border); }
 .dialog-actions { display: flex; gap: 8px; align-items: center; margin-top: 6px; }
 .spacer { flex: 1; }
 
@@ -212,6 +214,16 @@ dialog label.toggle { display: flex; margin: 0; }
   z-index: 10;
   max-width: calc(100vw - 32px);
 }
+
+.toast-action { margin-left: 8px; border: 0; background: none; color: inherit; font: inherit; font-weight: 700;
+  text-decoration: underline; padding: 6px 4px; min-height: 32px; cursor: pointer; }
+
+/* Replace-a-project dialog: this device's copy next to the file's */
+.compare { display: grid; gap: 8px; margin: 10px 0; }
+.compare > div { border: 1px solid var(--border); border-radius: 12px; padding: 8px 12px; }
+.compare strong { display: block; font-size: 0.85rem; color: var(--muted); font-weight: 600; }
+.replace-warning { color: var(--danger); font-weight: 600; margin: 4px 0 8px; }
+#replace-dialog .dialog-actions { flex-direction: column-reverse; align-items: stretch; } /* Replace on top, Cancel last */
 
 /* Pattern section on the project screen */
 .pattern-file { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
