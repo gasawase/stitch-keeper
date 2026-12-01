@@ -143,10 +143,11 @@ async function showPattern(p) {
     await buildPages(token);
     if (viewer.token !== token) return;
     placeBar(true);
-    if (p.pattern && p.pattern.sizes === undefined) { // patterns attached before size support
-      p.pattern.sizes = await detectSizes(doc).catch(() => null);
+    if (p.pattern && p.pattern.analyzed !== ANALYSIS_VERSION) { // attached by an older version
+      Object.assign(p.pattern, await analyzePattern(doc));
       save();
       renderPatternSection(p);
+      refreshSizeMarks();
     }
   } catch (err) {
     if (viewer.token !== token) return;
@@ -434,6 +435,7 @@ function moveBarTo(wrap, clientY) {
   p.bar.page = Number(wrap.dataset.index);
   p.bar.y = clamp((clientY - rect.top) / rect.height - p.bar.h / 2, 0, 1 - p.bar.h);
   if (navigator.vibrate) navigator.vibrate(25);
+  viewer.lastLongPress = Date.now(); // so letting go doesn't also count as a tap on a number
   changed(p);
   toast('Bar moved. Tap ↶ to undo.');
 }
@@ -486,14 +488,14 @@ async function attachPattern(file) {
     // Check it really is a PDF and count its pages (pass a copy; pdf.js takes ownership).
     const doc = await pdfjs.getDocument({ data: new Uint8Array(data.slice(0)) }).promise;
     const pageCount = doc.numPages;
-    const sizes = await detectSizes(doc).catch(() => null);
+    const info = await analyzePattern(doc);
     doc.destroy();
     await putPatternFile(p.id, { name: file.name, data });
 
     if (viewer.projectId === p.id) closePatternDoc();
     remember(p);
-    p.pattern = { name: file.name.replace(/\.pdf$/i, ''), pages: pageCount, sizes };
-    if (p.size && sizes && p.size.count !== sizes.length) p.size = null;
+    p.pattern = { name: file.name.replace(/\.pdf$/i, ''), pages: pageCount, ...info };
+    if (p.size && p.size.count !== sizeCountOf(p)) p.size = null;
     p.bar = { ...DEFAULT_BAR };
     changed(p);
     openPattern(p.id);
@@ -551,6 +553,10 @@ function initPatternViewer() {
   });
 
   $('#size-form').addEventListener('submit', saveSizeDialog);
+  pagesEl.addEventListener('click', (e) => {
+    const mark = e.target.closest('.size-mark.mine');
+    if (mark && Date.now() - (viewer.lastLongPress || 0) > 800) openNumberDialog(mark);
+  });
   $('#size-clear').addEventListener('click', () => {
     const p = current();
     if (!p) return;
@@ -591,15 +597,17 @@ function initPatternViewer() {
   });
 }
 
-/* ---------- Your size: highlight it in every "84 (84) 88 (88) 92 ..." list ---------- */
+/* ---------- Your size: highlight it in every size list (see sizes.js) ---------- */
 
-const FRACTIONS = '½¼¾⅓⅔⅛⅜⅝⅞';
-// One entry in a size list: 84, 40¾, 10.5, ½, or a dash for "not in this size".
-const NUM_TOKEN = `(?:\\d+(?:[.,]\\d+)?(?:\\s?[${FRACTIONS}])?|[${FRACTIONS}]|[–—-])`;
-const SIZE_LABEL = /^(?:\d{0,2}X{0,4}[SML]|\d{0,2}XL|\d{1,3}(?:"|”|in|cm|y|yrs?|mo)?|\d{1,2}[-–]\d{1,2}(?:y|yrs?|mo)?)$/i;
+// Bump when analyzePattern learns something new, so patterns attached earlier get re-read.
+const ANALYSIS_VERSION = 2;
 const measureCtx = document.createElement('canvas').getContext('2d');
 
-const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+function sizeCountOf(p) {
+  const pat = p.pattern;
+  if (!pat) return null;
+  return pat.sizeCount || (pat.sizes ? pat.sizes.length : null);
+}
 
 function sizeLabel(p) {
   if (!p.size) return '';
@@ -630,36 +638,30 @@ async function pageText(pg) {
   return pg.text;
 }
 
-// Finds the "Sizes XS (S) M (L) ..." line on the first pages and returns the size names.
-async function detectSizes(doc) {
-  for (let i = 1; i <= Math.min(doc.numPages, 4); i++) {
-    const { str } = await pageText({ page: await doc.getPage(i) });
-    for (const match of str.matchAll(/\bSizes?\b:?/gi)) {
-      const labels = [];
-      for (const tok of str.slice(match.index + match[0].length).trim().split(/\s+/)) {
-        const inner = tok.replace(/^\(|\)$/g, '');
-        if (!inner || !SIZE_LABEL.test(inner) || labels.length >= 15) break;
-        labels.push(inner);
-      }
-      if (labels.length >= 2) return labels;
-    }
+// Reads the whole pattern once: its sizes, gauge, and whether it has text at all
+// (a scanned pattern is just pictures, so nothing in it can be found or highlighted).
+async function analyzePattern(doc) {
+  const pages = [];
+  try {
+    for (let i = 1; i <= Math.min(doc.numPages, 40); i++) pages.push((await pageText({ page: await doc.getPage(i) })).str);
+  } catch (err) {
+    console.warn('Could not read the pattern text', err);
   }
-  return null;
-}
-
-// Matches a list in the pattern's "a (b) c (d) e" layout. Each entry is captured, so the
-// one in your position can be picked out.
-function sizeListRegex(count, labels) {
-  const parts = [];
-  for (let i = 0; i < count; i++) {
-    const token = labels ? escapeRegex(labels[i]) : NUM_TOKEN;
-    parts.push(i % 2 ? `\\(\\s*(${token})\\s*\\)` : `(${token})`);
-  }
-  return new RegExp(parts.join('\\s*["”]?\\s*'), 'gd');
+  const all = pages.join(' ');
+  const info = all.replace(/\s/g, '').length > 80 ? detectSizeInfo(pages) : null;
+  return {
+    analyzed: ANALYSIS_VERSION,
+    noText: all.replace(/\s/g, '').length <= 80,
+    sizes: info ? info.labels : null,
+    sizeCount: info ? info.count : null,
+    gauge: parseGauge(all),
+  };
 }
 
 // Boxes (as % of the page) covering characters a..b of the page text.
-function rangeRects(a, b, text, vp) {
+// pad: how far past the text the box reaches, in font sizes; a number, or [left, right].
+function rangeRects(a, b, text, vp, pad = 0.15) {
+  const [padL, padR] = Array.isArray(pad) ? pad : [pad, pad];
   const spans = [];
   for (let k = a; k < b; k++) {
     const m = text.map[k];
@@ -676,8 +678,8 @@ function rangeRects(a, b, text, vp) {
     const scale = it.width / (measureCtx.measureText(it.str).width || 1);
     const x0 = e + measureCtx.measureText(it.str.slice(0, start)).width * scale;
     const x1 = e + measureCtx.measureText(it.str.slice(0, end)).width * scale;
-    const [ax, ay] = vp.convertToViewportPoint(x0 - size * 0.15, f - size * 0.28);
-    const [bx, by] = vp.convertToViewportPoint(x1 + size * 0.15, f + size * 0.92);
+    const [ax, ay] = vp.convertToViewportPoint(x0 - size * padL, f - size * 0.28);
+    const [bx, by] = vp.convertToViewportPoint(x1 + size * padR, f + size * 0.92);
     return {
       left: (Math.min(ax, bx) / vp.width) * 100,
       top: (Math.min(ay, by) / vp.height) * 100,
@@ -687,36 +689,80 @@ function rangeRects(a, b, text, vp) {
   });
 }
 
+const MARK_TITLES = {
+  mine: 'Your size. Tap to use this number.',
+  label: 'Your size',
+  skip: 'Not for your size',
+  check: "This looks like a size list, but it doesn't have one number per size. Check it in the pattern.",
+};
+
+// The size names of a "Sizes … only" section still running at the end of page i (or null).
+async function sectionCarriedFrom(i, size) {
+  const prev = viewer.pages && viewer.pages[i];
+  if (!prev || !viewer.doc) return null;
+  try {
+    if (!prev.text) await pageText({ page: prev.page || (await viewer.doc.getPage(i + 1)), get text() { return prev.text; }, set text(t) { prev.text = t; } });
+    return lastSectionNames(prev.text.str, size);
+  } catch (err) {
+    return null;
+  }
+}
+
+// Where the covering of a list ends: after its last number and closing bracket.
+function otherEnd(list, str) {
+  const end = list.entries[list.entries.length - 1].end;
+  const m = /^\s*["”″]?\s*[)\]]/.exec(str.slice(end, end + 6));
+  return m ? end + m[0].length : end;
+}
+
 async function applySizeMarks(pg) {
   const p = current();
-  const key = p && p.size && p.size.highlight !== false ? `${p.size.count}:${p.size.index}` : '';
+  const others = p && p.size ? p.size.others || 'show' : 'show';
+  const on = p && p.size && (p.size.highlight !== false || others !== 'show');
+  const key = on ? `${p.size.count}:${p.size.index}:${p.size.highlight !== false}:${others}` : '';
   if (pg.marksKey === key || !pg.page) return;
   pg.marksKey = key;
   if (!pg.markLayer) {
     pg.markLayer = el('div', { class: 'mark-layer', 'aria-hidden': 'true' });
     pg.wrap.append(pg.markLayer);
   }
-  if (!key) { pg.markLayer.replaceChildren(); return; }
+  if (!key) { pg.markLayer.replaceChildren(); pg.sizeHits = []; return; }
   let text;
   try { text = await pageText(pg); } catch (err) { return; }
+  const labels = p.pattern && p.pattern.sizes;
+  const size = { count: p.size.count, index: p.size.index, labels };
+  // A "Sizes … only" section that started on the previous page carries on onto this one.
+  const carry = await sectionCarriedFrom(pg.index - 1, size);
   if (pg.marksKey !== key) return;
   const vp = pg.page.getViewport({ scale: 1 });
-  const labels = p.pattern && p.pattern.sizes;
-  const regexes = [sizeListRegex(p.size.count)];
-  if (labels && labels.length === p.size.count) regexes.push(sizeListRegex(p.size.count, labels));
-  const boxes = [];
-  for (const re of regexes) {
-    for (const m of text.str.matchAll(re)) {
-      const [a, b] = m.indices[p.size.index + 1];
-      boxes.push(...rangeRects(a, b, text, vp));
-    }
-  }
-  pg.markLayer.replaceChildren(...boxes.map((r) => {
-    const mark = el('div', { class: 'size-mark' });
+  const hits = findSizeHits(text.str, { ...size, carry });
+  pg.sizeHits = hits;
+  const marks = [];
+  const box = (cls, r) => {
+    const mark = el('div', { class: cls });
     Object.assign(mark.style, { left: r.left + '%', top: r.top + '%', width: r.width + '%', height: r.height + '%' });
     return mark;
-  }));
-  pg.sizeMatches = boxes.length;
+  };
+  // Fade or hide the rest of each list, so only your number stands out.
+  if (others !== 'show') {
+    for (const hit of hits) {
+      if (!hit.list || (hit.kind !== 'mine' && !(hit.kind === 'skip' && hit.text))) continue;
+      // a little extra on the outer edges, none on the side next to your number
+      for (const [a, b, pad] of [[hit.list.start, hit.start, [0.12, 0]], [hit.end, otherEnd(hit.list, text.str), [0, 0.12]]]) {
+        for (const r of rangeRects(a, b, text, vp, pad)) marks.push(box(`size-other ${others}`, r));
+      }
+    }
+  }
+  hits.forEach((hit, i) => {
+    if (p.size.highlight === false) return;
+    for (const r of rangeRects(hit.start, hit.end, text, vp)) {
+      const mark = el('div', { class: `size-mark ${hit.kind}`, title: MARK_TITLES[hit.kind], 'data-hit': String(i) });
+      Object.assign(mark.style, { left: r.left + '%', top: r.top + '%', width: r.width + '%', height: r.height + '%' });
+      marks.push(mark);
+    }
+  });
+  pg.markLayer.replaceChildren(...marks);
+  pg.sizeMatches = hits.filter((h) => h.kind === 'mine').length;
 }
 
 function refreshSizeMarks() {
@@ -728,13 +774,19 @@ function openSizeDialog() {
   if (!p) return;
   const form = $('#size-form');
   form.reset();
-  const labels = p.pattern && p.pattern.sizes;
+  const pat = p.pattern || {};
+  const labels = pat.sizes;
+  const count = sizeCountOf(p);
   const choices = $('#size-choices');
   choices.replaceChildren();
   $('#size-manual').hidden = !!labels;
-  $('#size-detected').textContent = labels
-    ? `This pattern comes in ${labels.length} sizes. Pick yours and its numbers will be highlighted in the pattern.`
-    : "Couldn't find the size list in this pattern. Tell me how many sizes it lists and which one is yours.";
+  $('#size-detected').textContent = pat.noText
+    ? "This PDF is a scanned picture, so its text can't be read and your numbers can't be highlighted. You can still note which size you're making."
+    : labels
+      ? `This pattern comes in ${labels.length} sizes. Pick yours: its numbers will be highlighted, and you can tap one to set up a counter or row goal.`
+      : count
+        ? `This pattern's lists have ${count} sizes, but their names weren't found. Which position is yours?`
+        : "Couldn't find the sizes in this pattern. Tell me how many sizes it lists and which one is yours.";
   if (labels) {
     labels.forEach((label, i) => {
       choices.append(el('label', { class: 'size-choice' }, [
@@ -742,11 +794,12 @@ function openSizeDialog() {
         el('span', { text: label }),
       ]));
     });
-  } else if (p.size) {
-    form.elements.count.value = p.size.count;
-    form.elements.index.value = p.size.index + 1;
+  } else {
+    form.elements.count.value = (p.size && p.size.count) || count || '';
+    if (p.size) form.elements.index.value = p.size.index + 1;
   }
   form.elements.highlight.checked = !p.size || p.size.highlight !== false;
+  form.elements.others.value = p.size ? p.size.others || 'show' : 'fade';
   $('#size-clear').hidden = !p.size;
   $('#size-dialog').showModal();
 }
@@ -768,9 +821,98 @@ function saveSizeDialog(e) {
     index = parseInt(form.elements.index.value, 10) - 1;
     if (!(count >= 2 && count <= 15 && index >= 0 && index < count)) { toast('Check the two numbers.'); return; }
   }
-  p.size = { count, index, highlight: form.elements.highlight.checked };
+  p.size = { count, index, highlight: form.elements.highlight.checked, others: form.elements.others.value || 'show' };
   $('#size-dialog').close();
   changed(p);
   refreshSizeMarks();
   toast(p.size.highlight ? `Highlighting size ${sizeLabel(p)} in the pattern.` : `Size ${sizeLabel(p)} saved.`);
+}
+
+/* ---------- Tapping one of your numbers: "15 more times" → a counter, "34 rounds" → a row goal ---------- */
+
+let numberContext = null;
+
+function openNumberDialog(mark) {
+  const p = current();
+  const pg = viewer.pages.find((x) => x.markLayer === mark.parentNode);
+  const hit = pg && pg.sizeHits && pg.sizeHits[Number(mark.dataset.hit)];
+  if (!p || !hit || !pg.text) return;
+  const info = explainNumber(pg.text.str, hit, pg.sizeHits);
+  numberContext = { info, page: Number(pg.wrap.dataset.index) + 1 };
+  $('#number-value').textContent = hit.text;
+  const [pre, rest] = info.quote.split('«');
+  const [num, post] = (rest || '').split('»');
+  $('#number-quote').replaceChildren(pre || '', el('mark', { text: num || hit.text }), post || '');
+  const actions = info.suggestions.map((s) => {
+    switch (s.type) {
+      case 'repeat':
+        return {
+          text: s.max ? `Add counter: ${s.max} ${s.unit}s per repeat, ${s.times} repeats` : `Add counter: ${s.times} repeats`,
+          note: s.more ? `“${s.times - 1} more times” means ${s.times} in all, counting the time you just worked.` : '',
+          run: () => fillCounterDialog({ name: s.name, max: s.max, times: s.times }),
+        };
+      case 'every':
+        return {
+          text: `Add counter: ${s.name.toLowerCase()}${s.times ? `, ${s.times} times` : ''}`,
+          note: `Reminds you on round ${s.max} of every ${s.max}. Change it if your pattern says to work the first one straight away.`,
+          run: () => fillCounterDialog({ name: s.name, max: s.max, times: s.times, alertRounds: [s.max], alertText: s.name.split(' every')[0] + ' round' }),
+        };
+      case 'rows':
+        return { text: `Use ${s.rows} as the row goal for ${activeSectionOf(p).name}`, run: () => fillSectionGoal({ target: s.rows }) };
+      case 'length':
+        return { text: `Work out rows for ${s.text} ${s.unit}`, run: () => fillSectionGoal({ length: s.text, unit: s.unit }) };
+      case 'stitches':
+        return { text: `Note the stitch count (${s.sts} sts)`, run: () => addPatternNote() };
+      default:
+        return null;
+    }
+  }).filter(Boolean);
+  if (!info.suggestions.some((s) => s.type === 'rows')) actions.push({ text: `Use ${hit.text} as the row goal`, run: () => fillSectionGoal({ target: Math.round(info.value) || '' }), secondary: true });
+  if (!info.suggestions.some((s) => s.type === 'stitches')) actions.push({ text: 'Copy to notes', run: () => addPatternNote(), secondary: true });
+  $('#number-actions').replaceChildren(...actions.flatMap((a) => [
+    el('button', { type: 'button', class: 'btn wide' + (a.secondary ? '' : ' primary'), text: a.text, onclick: () => { $('#number-dialog').close(); a.run(); } }),
+    ...(a.note ? [el('p', { class: 'hint', text: a.note })] : []),
+  ]));
+  $('#number-dialog').showModal();
+}
+
+function fillCounterDialog({ name, max, times, alertRounds, alertText }) {
+  openCounterDialog(null);
+  const f = $('#counter-form').elements;
+  f.name.value = name || '';
+  f.max.value = max || '';
+  f.times.value = times || '';
+  f.alertRounds.value = alertRounds ? alertRounds.join(', ') : '';
+  f.alertText.value = alertText || '';
+  f.follow.checked = true;
+}
+
+function fillSectionGoal({ target, length, unit }) {
+  const p = current();
+  openSectionDialog(p.activeSection);
+  const f = $('#section-form').elements;
+  if (target) f.target.value = target;
+  if (length) {
+    $('#gauge-box').open = true;
+    // The gauge and the length must use the same unit; convert the length if they differ.
+    const g = p.gauge || (p.pattern && p.pattern.gauge);
+    if (g && g.unit !== unit && sizeValue(length) !== null) {
+      const v = sizeValue(length) * (unit === 'cm' ? 1 / 2.54 : 2.54);
+      length = String(Math.round(v * 10) / 10);
+      unit = g.unit;
+    }
+    f.workLength.value = length;
+    f.unit.value = unit || 'in';
+    updateGauge();
+  }
+}
+
+function addPatternNote() {
+  const p = current();
+  if (!p || !numberContext) return;
+  const line = `p.${numberContext.page}: ${numberContext.info.quote.replace(/[«»]/g, '')}`;
+  p.notes = p.notes ? `${p.notes.replace(/\s+$/, '')}\n${line}` : line;
+  $('#notes').value = p.notes;
+  changed(p);
+  toast('Added to the project notes.');
 }

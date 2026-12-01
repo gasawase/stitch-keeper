@@ -1,11 +1,12 @@
 // Caches the app's files so it opens and works with no internet connection.
 // Change CACHE_VERSION whenever you change an app file so phones get the update.
-const CACHE_VERSION = 'stitch-keeper-v4';
+const CACHE_VERSION = 'stitch-keeper-v7';
 const APP_FILES = [
   './',
   'index.html',
   'styles.css',
   'app.js',
+  'sizes.js',
   'pattern.js',
   'manifest.webmanifest',
   'lib/pdfjs/pdf.min.js',

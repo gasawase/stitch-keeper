@@ -20,7 +20,14 @@ A knitting companion web app for phone and tablet: a row counter and a pattern v
 - A highlight bar that moves one row with each "+1 row": down for written instructions, up for charts.
   Drag it, resize it, or press and hold anywhere on the page to move it there. Each section remembers where its bar is.
 - **Your size highlighted**: the size names are read from the pattern's "Sizes XS (S) M …" line. Pick yours, and its number is marked in every size list
-  (e.g. "K13 (**13**) 15 (15) …"). If a pattern has no size line, enter how many sizes it lists and which position is yours.
+  (e.g. "Repeat Rounds 1–4, 12 (14) **15** (16) … more times"). If a pattern has no size line, enter how many sizes it lists and which position is yours.
+  - **Other sizes' numbers** can be shown, faded (the default), or hidden, so only your numbers stand out.
+  - Size lists in all the usual styles: `12 (14) 15 (16)`, `48(52)56`, `8,6 (9,4) 10,2`, `30 (34, 38, 42)`, `58[64:74:84]`, and lists with uneven brackets.
+  - "Sizes – (–) M (L) XL ONLY" or "sizes XS,S,M:" sections: inside them your number is found in the shorter lists, and a section that isn't for you is greyed out, even when it carries on onto the next page.
+  - A list that doesn't have one number per size (a typo in the pattern) gets a dashed orange box so you can check it yourself.
+  - **Tap your number** to use it: "15 more times" sets up a counter with 16 repeats, "every 6th round" a counter with a reminder, a row count becomes the section's goal, a length goes into the gauge calculator, or save the line to your notes.
+  - The gauge is read from the pattern too.
+  - Scanned patterns (pictures of pages, with no text) can't be highlighted; the app tells you when that's the case.
 - Pinch or button zoom. Counter chips and the row counter stay on screen, in a side panel on iPad.
 
 **Data**
@@ -33,10 +40,25 @@ A knitting companion web app for phone and tablet: a row counter and a pattern v
 - When you change files, bump `CACHE_VERSION` in `sw.js` so installed copies update.
 - Pattern PDFs are copyrighted, and `*.pdf` is in `.gitignore`, so keep them out of the repo.
 
+## Tests
+Run `node tests/run.mjs` (needs Node 18+ and Edge or Chrome). It runs the unit tests and then drives the real app in a headless browser.
+Add tests for each new feature, and run them before committing. See [tests/README.md](tests/README.md).
+
+## Saving a web pattern as a PDF
+Some free patterns only exist as blog posts. `tools/web_to_pdf.py` saves one as a clean PDF that you can attach to a project.
+It keeps the title, text, photos, and charts, and drops menus, ads, pop-ups, and share buttons.
+
+- **Windows:** double-click `tools/web-to-pdf.bat`, paste the address, and press Enter. When the PDF is done, it asks whether you want to convert another website.
+- **Command line:** `python tools/web_to_pdf.py URL [-o file.pdf] [--open]`. Add `--full` to print the whole page as the site shows it, if the clean version misses something.
+
+It needs Python and Microsoft Edge or Google Chrome. PDFs go in the `Patterns` folder by default.
+
 ## Code layout
 - `index.html`: every screen and dialog
 - `app.js`: projects, sections, counters, undo, storage, backup
-- `pattern.js`: the PDF viewer, highlight bar, size highlighting, PDF storage
+- `sizes.js`: reading size lists, "Sizes … only" sections, the gauge, and what a number means (no DOM, so it's unit tested in Node)
+- `pattern.js`: the PDF viewer, highlight bar, size marks, PDF storage
+- `tests/`: automated tests (see [tests/README.md](tests/README.md))
 - `sw.js`: the offline cache
 - `lib/pdfjs`: pdf.js 3.11.174, chosen so older iPads are supported
 

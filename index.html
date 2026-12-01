@@ -152,6 +152,19 @@
     </form>
   </dialog>
 
+  <!-- What to do with a number tapped in the pattern -->
+  <dialog id="number-dialog">
+    <div class="dialog-body">
+      <h2>Your size: <span id="number-value"></span></h2>
+      <p class="number-quote" id="number-quote"></p>
+      <div class="number-actions" id="number-actions"></div>
+      <div class="dialog-actions">
+        <span class="spacer"></span>
+        <button type="button" class="btn" data-close>Close</button>
+      </div>
+    </div>
+  </dialog>
+
   <!-- Size dialog -->
   <dialog id="size-dialog">
     <form method="dialog" id="size-form">
@@ -170,6 +183,12 @@
         <input type="checkbox" name="highlight" checked>
         <span>Highlight my numbers in the pattern</span>
       </label>
+      <fieldset class="others-choice">
+        <legend>Other sizes' numbers</legend>
+        <label><input type="radio" name="others" value="show"><span>Show</span></label>
+        <label><input type="radio" name="others" value="fade" checked><span>Fade</span></label>
+        <label><input type="radio" name="others" value="hide"><span>Hide</span></label>
+      </fieldset>
       <div class="dialog-actions">
         <button type="button" class="btn danger" id="size-clear" hidden>Clear</button>
         <span class="spacer"></span>
@@ -192,7 +211,7 @@
       <details class="gauge-box" id="gauge-box">
         <summary>Work to a length? <span class="hint">(e.g. “until 8½ in from underarm”)</span></summary>
         <div class="gauge-grid">
-          <label>Your row gauge
+          <label>Your row gauge <span class="hint" id="gauge-source" hidden>(from the pattern; use yours if it's different)</span>
             <span class="inline-inputs"><input name="gaugeRows" type="number" min="1" step="any" inputmode="decimal" placeholder="28"> rows in
             <input name="gaugePer" type="number" min="0.5" step="any" inputmode="decimal" placeholder="4"></span>
           </label>
@@ -228,7 +247,7 @@
       <label>Rows in each repeat <span class="hint">(optional, e.g. 4 for “Repeat Rounds 1–4”)</span>
         <input name="max" type="number" min="1" inputmode="numeric" placeholder="No limit">
       </label>
-      <label>Total repeats <span class="hint">(optional; “repeat 12 more times” = 13)</span>
+      <label>Total repeats <span class="hint">(optional; “repeat N more times” = N + 1)</span>
         <input name="times" type="number" min="1" inputmode="numeric" placeholder="Not set">
       </label>
       <label>Remind me on rows <span class="hint">(optional, e.g. “1, 2” for the increase rounds)</span>
@@ -241,7 +260,7 @@
         <input type="checkbox" name="follow" checked>
         <span>Advance with each row</span>
       </label>
-      <p class="hint">When this is on, tapping “+1 row” moves this counter too.</p>
+      <p class="hint">When this is on, tapping “+1 row” moves this counter too. Tip: once you've picked your size, tap your highlighted number in the pattern to fill this in.</p>
       <button type="button" class="btn" id="reset-counter-btn" hidden>Reset counter to 0</button>
       <div class="dialog-actions">
         <button type="button" class="btn danger" id="delete-counter-btn" hidden>Delete</button>
@@ -271,6 +290,7 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
+  <script src="sizes.js"></script>
   <script src="pattern.js"></script>
   <script src="app.js"></script>
 </body>

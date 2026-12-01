@@ -344,7 +344,23 @@ button.chip { cursor: pointer; }
 
 /* Your size, highlighted in the pattern's size lists */
 .mark-layer { position: absolute; inset: 0; pointer-events: none; }
-.size-mark { position: absolute; border-radius: 3px; background: rgba(214, 51, 132, 0.28); box-shadow: 0 0 0 1.5px rgba(176, 30, 105, 0.85); }
+.size-mark { position: absolute; border-radius: 3px; }
+/* Covers the other sizes' numbers. PDF pages are drawn on white, so white covers them. */
+.size-other { position: absolute; background: rgba(255, 255, 255, 0.78); }
+.size-other.hide { background: #fff; }
+.others-choice { border: 0; padding: 0; margin: 12px 0 0; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.others-choice legend { padding: 0; margin-bottom: 6px; font-weight: 600; }
+.others-choice label { display: inline-flex; align-items: center; gap: 6px; padding: 8px 12px; min-height: 44px; border: 1px solid var(--border, #ccc); border-radius: 999px; }
+.others-choice label:has(input:checked) { border-color: currentColor; font-weight: 600; }
+.size-mark.mine { background: rgba(214, 51, 132, 0.28); box-shadow: 0 0 0 1.5px rgba(176, 30, 105, 0.85); pointer-events: auto; cursor: pointer; }
+.size-mark.mine::after { content: ''; position: absolute; inset: -8px -4px; } /* bigger tap target */
+.size-mark.label { box-shadow: 0 0 0 1.5px rgba(176, 30, 105, 0.85); }
+.size-mark.skip { background: repeating-linear-gradient(-45deg, rgba(110, 110, 110, 0.18) 0 4px, transparent 4px 8px); box-shadow: 0 0 0 1px rgba(110, 110, 110, 0.5); }
+.size-mark.check { box-shadow: 0 0 0 1.5px rgba(196, 120, 0, 0.9); background: rgba(255, 176, 0, 0.12); border-radius: 4px; outline: 1.5px dashed rgba(196, 120, 0, 0.9); outline-offset: 2px; }
+.number-quote { background: var(--surface); border-radius: 10px; padding: 10px 12px; line-height: 1.5; }
+.number-quote mark { background: rgba(214, 51, 132, 0.3); color: inherit; border-radius: 3px; padding: 0 2px; font-weight: 700; }
+.number-actions { display: grid; gap: 8px; }
+.number-actions .hint { margin: -2px 4px 4px; }
 .size-choices { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 8px; }
 .size-choice { display: block; position: relative; font-weight: 600; }
 .size-choice input { position: absolute; opacity: 0; }

@@ -43,7 +43,8 @@ function normalizeSize(size) {
   const count = Math.floor(num(size.count));
   const index = Math.floor(num(size.index, -1));
   if (count < 2 || count > 15 || index < 0 || index >= count) return null;
-  return { count, index, highlight: size.highlight !== false };
+  const others = ['show', 'fade', 'hide'].includes(size.others) ? size.others : 'show';
+  return { count, index, highlight: size.highlight !== false, others };
 }
 
 function normalizeSection(s) {
@@ -607,7 +608,8 @@ function openSectionDialog(id) {
   $('#copy-counters-name').textContent = activeSectionOf(p).name;
   $('#reset-rows-btn').hidden = !s;
   $('#delete-section-btn').hidden = !s || p.sections.length < 2;
-  const g = p.gauge;
+  const g = p.gauge || (p.pattern && p.pattern.gauge) || null;
+  $('#gauge-source').hidden = !!p.gauge || !g;
   form.elements.gaugeRows.value = g ? g.rows : '';
   form.elements.gaugePer.value = g ? g.per : '';
   form.elements.unit.value = g ? g.unit : 'in';
