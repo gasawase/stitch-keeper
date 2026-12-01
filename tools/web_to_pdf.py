@@ -51,9 +51,16 @@ DROP_TAGS = {
 # class/id words that mark page furniture rather than pattern content.
 JUNK_RE = re.compile(
     r"(^|[-_\s])(share|sharing|social|comment|comments|newsletter|subscribe|"
-    r"related|popup|pop-up|modal|cookie|banner|breadcrumbs?|sidebar|widget|"
+    r"related|popup|pop-up|modal|cookie|banner|breadcrumbs?|sidebar|"
     r"advert|ads|adsbygoogle|sponsor|promo|cart|drawer|search|menu|"
     r"pagination|author-bio|jp-relatedposts|sharedaddy)([-_\s]|$)",
+    re.I,
+)
+# ("widget" isn't in the list: Blogger wraps the main post in a "widget Blog" box.)
+
+# class/id names that mean "this is the post itself": never thrown out.
+CONTENT_RE = re.compile(
+    r"post-body|entry-content|post-content|article-body|articleBody|article__content",
     re.I,
 )
 
@@ -144,6 +151,8 @@ def is_junk(node):
     if node.tag in DROP_TAGS:
         return True
     ident = node.attrs.get("class", "") + " " + node.attrs.get("id", "")
+    if CONTENT_RE.search(ident + " " + node.attrs.get("itemprop", "")):
+        return False
     if JUNK_RE.search(ident):
         return True
     if node.attrs.get("aria-hidden") == "true" or "hidden" in node.attrs:
@@ -153,13 +162,17 @@ def is_junk(node):
 
 
 def content_score(node, _cache={}):
-    """Roughly: how much real text sits in this element's paragraphs, list
-    items, and table cells, not counting menus, footers, and other junk."""
+    """Roughly: how much real text is in this element (paragraphs, list
+    items, table cells, and loose lines separated by <br>), not counting
+    menus, footers, and other junk."""
     key = id(node)
     if key not in _cache:
         score = 0
         for c in node.children:
-            if isinstance(c, Node) and not is_junk(c):
+            if isinstance(c, str):
+                # older blogs write lines straight into a <div> with <br>s
+                score += len(c.strip())
+            elif not is_junk(c):
                 if c.tag in BLOCK_TEXT_TAGS:
                     score += min(len(c.text().strip()), 400)
                 else:
@@ -197,6 +210,14 @@ def find_article(root):
         if n.tag == "article":
             return n
         n = n.parent
+
+    # No <article>: step back up a few levels while that adds almost no
+    # text, to pick up the post's title and photos sitting next to its body.
+    for _ in range(3):
+        p = best.parent
+        if p is None or p is body or content_score(p) > content_score(best) * 1.1:
+            break
+        best = p
     return best
 
 
@@ -309,6 +330,13 @@ def build_clean_html(markup, url):
     body = re.sub(r"(<p>\s*(&nbsp;| )?\s*</p>\s*){2,}", "<p></p>", body)
     body = re.sub(r"(<br>\s*){3,}", "<br><br>", body)
     source = f"<div class='source'>Saved from {html.escape(url)}</div>"
+    if "</h1>" not in body:
+        # Blogs often title the post with an <h2> or <h3>: if the first
+        # heading is the page title, make it the <h1> instead of adding another.
+        m = re.search(r"<(h[2-4])>(.*?)</\1>", body, re.S)
+        plain = lambda s: re.sub(r"\W+", " ", html.unescape(re.sub(r"<[^>]+>", "", s))).strip().lower()
+        if m and plain(m.group(2)) and plain(m.group(2)) in plain(title):
+            body = body[:m.start()] + f"<h1>{m.group(2)}</h1>" + body[m.end():]
     if "</h1>" in body:
         # put the source line under the article's own title
         body = body.replace("</h1>", "</h1>" + source, 1)
@@ -425,6 +453,20 @@ def main():
             break
 
 
+# Even a short pattern has more text than this. If the cleaned-up page has
+# less, the article was probably missed, so the whole page is saved instead.
+MIN_CLEAN_TEXT = 300
+
+
+def clean_text_length(doc):
+    """Characters of readable text in the cleaned page, not counting the
+    title and the "Saved from" line."""
+    body = doc.split("<body>", 1)[-1]
+    body = re.sub(r"<h1>.*?</h1>|<div class='source'>.*?</div>", "", body, flags=re.S)
+    text = html.unescape(re.sub(r"<[^>]+>", " ", body))
+    return len(re.sub(r"\s+", " ", text).strip())
+
+
 def convert(url, browser, output, full, open_when_done):
     if not re.match(r"https?://", url):
         url = "https://" + url
@@ -433,11 +475,17 @@ def convert(url, browser, output, full, open_when_done):
     markup, final_url = fetch(url)
 
     tmp_html = None
+    if not full:
+        doc, title = build_clean_html(markup, final_url)
+        if clean_text_length(doc) < MIN_CLEAN_TEXT:
+            print("Warning: the cleaned-up version came out nearly empty, so this "
+                  "site's layout probably confused the tool.\n"
+                  "Saving the whole page as the site shows it instead.")
+            full = True
     if full:
         title = page_title(parse(markup))
         target = final_url
     else:
-        doc, title = build_clean_html(markup, final_url)
         fd, tmp_html = tempfile.mkstemp(suffix=".html")
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(doc)
