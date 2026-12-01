@@ -1,1 +1,14 @@
 
+# Pattern PDFs are copyrighted; keep them out of the public repo
+*.pdf
+# ...except the tiny made-up test patterns (tests/fixtures/make-fixtures.mjs writes them)
+!tests/fixtures/*.pdf
+
+# Screenshots from `node tests/run.mjs --shots`
+tests/output/
+
+# Python bytecode
+__pycache__/
+
+# Personal Claude reviewer persona (backed up outside this repo)
+.claude/agents/knitter.md

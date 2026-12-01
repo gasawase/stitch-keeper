@@ -212,3 +212,169 @@ dialog label.toggle { display: flex; margin: 0; }
   z-index: 10;
   max-width: calc(100vw - 32px);
 }
+
+/* Pattern section on the project screen */
+.pattern-file { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+.pattern-file .file-name { flex: 1; min-width: 0; color: var(--muted); font-size: 0.9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pattern-hint { margin-top: 8px; }
+
+/* Pattern viewer */
+body.no-scroll { overflow: hidden; }
+.pattern-view { position: fixed; inset: 0; z-index: 5; display: flex; flex-direction: column; background: var(--surface-2); }
+.pattern-view .topbar { position: static; }
+.small-icon { font-size: 0.95rem; font-weight: 700; }
+.pages { flex: 1; overflow: auto; padding: 12px; overscroll-behavior: contain; }
+.page { position: relative; margin: 0 auto 12px; background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25); }
+.page canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.pattern-msg { color: var(--muted); text-align: center; padding: 40px 16px; }
+
+.bar {
+  position: absolute; left: 0; right: 0; z-index: 1;
+  background: rgba(255, 214, 64, 0.35);
+  border-top: 2px solid rgba(214, 150, 0, 0.9);
+  border-bottom: 2px solid rgba(214, 150, 0, 0.9);
+  touch-action: none; cursor: grab;
+}
+.bar::before { content: ''; position: absolute; left: 0; right: 0; top: -10px; bottom: -10px; } /* bigger touch area */
+.bar.dragging { cursor: grabbing; background: rgba(255, 214, 64, 0.5); }
+.bar-handle {
+  position: absolute; left: 50%; bottom: -26px; transform: translateX(-50%);
+  width: 52px; height: 26px; display: flex; align-items: center; justify-content: center;
+  background: rgba(214, 150, 0, 0.95); border-radius: 0 0 10px 10px; touch-action: none; cursor: ns-resize;
+}
+.bar-handle .grip { width: 22px; height: 4px; border-radius: 2px; background: #fff; }
+
+.pattern-footer {
+  display: flex; align-items: center; gap: 10px;
+  padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
+  background: var(--bg); border-top: 1px solid var(--border);
+}
+.pattern-footer .btn.plus { min-height: 60px; font-size: 1.3rem; border-radius: 18px; }
+.pattern-footer .btn.round { width: 52px; height: 52px; }
+.mini-count { display: flex; flex-direction: column; align-items: center; min-width: 3ch; font-size: 1.7rem; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
+.mini-count small { font-size: 0.75rem; font-weight: 400; color: var(--muted); margin-top: 2px; }
+
+fieldset.choice { border: 1px solid var(--border); border-radius: 10px; padding: 8px 12px 12px; margin: 0; display: grid; gap: 8px; }
+fieldset.choice legend { font-weight: 600; padding: 0 4px; }
+fieldset.choice .toggle { margin: 0; font-weight: 400; }
+
+.save-warning {
+  position: sticky; top: 0; z-index: 20;
+  background: var(--danger); color: #fff; font-weight: 600; font-size: 0.9rem;
+  padding: calc(8px + env(safe-area-inset-top)) 16px 8px;
+}
+
+/* --- Step 4 refinements --- */
+
+/* −1 is smaller and set apart from +1, so it isn't hit by mistake; Undo sits next to +1. */
+.btn.round.minus { width: 46px; height: 46px; font-size: 1rem; background: transparent; margin-right: 10px; }
+.btn:disabled { opacity: 0.4; cursor: default; }
+.btn:disabled:active { transform: none; }
+.btn:focus-visible, .icon-btn:focus-visible, .project-card:focus-visible, .counter .info:focus-visible {
+  outline: 3px solid var(--accent); outline-offset: 2px;
+}
+
+/* Pattern pages: we handle pinch zoom and press-and-hold ourselves. */
+.pages { touch-action: pan-x pan-y; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.pattern-footer .btn.plus { flex: 1; max-width: none; }
+.pattern-footer { justify-content: center; }
+
+/* Keep messages clear of the counting buttons in the pattern viewer. */
+body.no-scroll .toast { bottom: calc(96px + env(safe-area-inset-bottom)); }
+
+/* Bigger, easier-to-grab bar handle and a clearer bar on pale charts. */
+.bar { box-shadow: 0 0 0 1px rgba(120, 80, 0, 0.35); }
+.bar-handle { width: 64px; height: 34px; bottom: -34px; }
+.bar-handle::before { content: ''; position: absolute; inset: -6px -10px; } /* extra touch area */
+
+/* --- Step 4b --- */
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* Toast stays in the page so screen readers hear it; only its visibility changes. */
+.toast { opacity: 0; visibility: hidden; transition: opacity 0.2s, visibility 0.2s; }
+.toast.show { opacity: 1; visibility: visible; }
+
+/* Counters read at a glance: "3/8" in big type, "auto" tag instead of colour alone. */
+.counter .value { font-size: 2rem; min-width: 3.2ch; }
+.tag { display: inline-block; font-size: 0.7rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em;
+  color: var(--accent); background: var(--accent-soft); border-radius: 6px; padding: 1px 6px; vertical-align: 2px; }
+
+/* Counter chips in the pattern viewer. */
+.pattern-side { display: contents; }
+.pattern-counters { display: flex; gap: 8px; overflow-x: auto; padding: 8px 12px 0; background: var(--bg); border-top: 1px solid var(--border); }
+.pattern-counters + .pattern-footer { border-top: none; }
+.chip { flex-shrink: 0; font: inherit; font-size: 0.9rem; font-weight: 600; padding: 6px 12px; border-radius: 999px;
+  border: 1px solid var(--border); background: var(--surface); color: var(--text); font-variant-numeric: tabular-nums; }
+.chip.linked { border-color: var(--accent); background: var(--accent-soft); }
+button.chip { cursor: pointer; }
+
+/* Phones in landscape and notched screens. */
+.topbar, .pattern-footer, .pattern-counters { padding-left: max(12px, env(safe-area-inset-left)); padding-right: max(12px, env(safe-area-inset-right)); }
+
+/* iPad / wide screens: pattern on the left, counting controls in a side panel. */
+@media (min-width: 900px) {
+  .pattern-view { display: grid; grid-template-columns: 1fr 300px; grid-template-rows: auto 1fr; }
+  .pattern-view .topbar { grid-column: 1 / -1; }
+  .pattern-side { display: flex; flex-direction: column; justify-content: flex-end; gap: 12px; padding: 16px;
+    background: var(--bg); border-left: 1px solid var(--border); overflow-y: auto; }
+  .pattern-counters { flex-direction: column; overflow: visible; padding: 0; border: none; background: none; }
+  .chip { text-align: left; padding: 10px 14px; font-size: 1rem; }
+  .pattern-footer { flex-wrap: wrap; border: none; padding: 0; background: none; }
+  .pattern-footer .btn.plus { order: -1; flex-basis: 100%; min-height: 110px; font-size: 1.6rem; }
+  .pattern-footer .mini-count { order: -2; flex-basis: 100%; font-size: 3rem; margin-bottom: 4px; }
+  .view { max-width: 720px; }
+}
+
+.install-hint { margin: 0 0 16px; padding: 12px 14px; border-radius: var(--radius); background: var(--accent-soft); display: grid; gap: 8px; justify-items: start; }
+.install-hint p { margin: 0; font-size: 0.9rem; }
+
+/* Counter reminders ("Increase round") stand out so you notice them with a glance. */
+.counter.due { border-color: #d39a00; background: color-mix(in srgb, #ffd640 18%, var(--surface)); }
+.due-note { color: #9a6a00; font-weight: 700; font-size: 0.9rem; }
+.chip.due { border-color: #d39a00; background: #ffe89a; color: #3a2a00; }
+@media (prefers-color-scheme: dark) { .due-note { color: #ffd65c; } }
+
+/* Section tabs (Yoke, Body, Sleeve 1, ...) */
+.section-tabs { display: flex; gap: 8px; overflow-x: auto; margin: -4px -16px 8px; padding: 0 16px 6px; scrollbar-width: none; }
+.section-tab { flex-shrink: 0; font: inherit; font-size: 0.95rem; font-weight: 600; padding: 8px 14px; min-height: 40px;
+  border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--text); cursor: pointer; }
+.section-tab.active { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+.section-tab.add { background: transparent; color: var(--muted); border-style: dashed; }
+.edit-hint { opacity: 0.8; font-size: 0.85em; }
+
+/* Your size, highlighted in the pattern's size lists */
+.mark-layer { position: absolute; inset: 0; pointer-events: none; }
+.size-mark { position: absolute; border-radius: 3px; }
+/* Covers the other sizes' numbers. PDF pages are drawn on white, so white covers them. */
+.size-other { position: absolute; background: rgba(255, 255, 255, 0.78); }
+.size-other.hide { background: #fff; }
+.others-choice { border: 0; padding: 0; margin: 12px 0 0; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.others-choice legend { padding: 0; margin-bottom: 6px; font-weight: 600; }
+.others-choice label { display: inline-flex; align-items: center; gap: 6px; padding: 8px 12px; min-height: 44px; border: 1px solid var(--border, #ccc); border-radius: 999px; }
+.others-choice label:has(input:checked) { border-color: currentColor; font-weight: 600; }
+.size-mark.mine { background: rgba(214, 51, 132, 0.28); box-shadow: 0 0 0 1.5px rgba(176, 30, 105, 0.85); pointer-events: auto; cursor: pointer; }
+.size-mark.mine::after { content: ''; position: absolute; inset: -8px -4px; } /* bigger tap target */
+.size-mark.label { box-shadow: 0 0 0 1.5px rgba(176, 30, 105, 0.85); }
+.size-mark.skip { background: repeating-linear-gradient(-45deg, rgba(110, 110, 110, 0.18) 0 4px, transparent 4px 8px); box-shadow: 0 0 0 1px rgba(110, 110, 110, 0.5); }
+.size-mark.check { box-shadow: 0 0 0 1.5px rgba(196, 120, 0, 0.9); background: rgba(255, 176, 0, 0.12); border-radius: 4px; outline: 1.5px dashed rgba(196, 120, 0, 0.9); outline-offset: 2px; }
+.number-quote { background: var(--surface); border-radius: 10px; padding: 10px 12px; line-height: 1.5; }
+.number-quote mark { background: rgba(214, 51, 132, 0.3); color: inherit; border-radius: 3px; padding: 0 2px; font-weight: 700; }
+.number-actions { display: grid; gap: 8px; }
+.number-actions .hint { margin: -2px 4px 4px; }
+.size-choices { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 8px; }
+.size-choice { display: block; position: relative; font-weight: 600; }
+.size-choice input { position: absolute; opacity: 0; }
+.size-choice span { display: block; text-align: center; padding: 10px 4px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); cursor: pointer; }
+.size-choice input:checked + span { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+.size-choice input:focus-visible + span { outline: 3px solid var(--accent); outline-offset: 2px; }
+.size-manual { display: grid; gap: 12px; }
+.size-btn { margin-top: 10px; }
+
+/* Gauge calculator in the section dialog */
+.gauge-box { border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; }
+.gauge-box summary { cursor: pointer; font-weight: 600; }
+.gauge-grid { display: grid; gap: 10px; margin-top: 10px; }
+.inline-inputs { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+.inline-inputs input { width: 5.5em; flex: 0 0 auto; }
+.inline-inputs select { font: inherit; padding: 8px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--text); }
+.gauge-result { margin: 10px 0 6px; color: var(--muted); }

@@ -9,38 +9,183 @@ function newId() {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 }
 
+// Version history: 1 = first release; 2 = undo steps stored as objects;
+// 3 = projects are split into sections (Yoke, Body, Sleeve 1, ...).
+const SCHEMA_VERSION = 3;
+
+const num = (v, fallback = 0) => (Number.isFinite(v) ? v : fallback);
+const posIntOrNull = (v) => (Number.isFinite(v) && v > 0 ? Math.floor(v) : null);
+
+function normalizeCounter(c) {
+  return {
+    ...c,
+    id: typeof c.id === 'string' ? c.id : newId(),
+    name: typeof c.name === 'string' ? c.name : 'Counter',
+    value: Math.max(0, num(c.value)),
+    laps: Math.max(0, num(c.laps)),
+    max: posIntOrNull(c.max),
+    follow: !!c.follow,
+    times: posIntOrNull(c.times),
+    alertRounds: Array.isArray(c.alertRounds) ? c.alertRounds.filter((n) => Number.isInteger(n) && n > 0) : [],
+    alertText: typeof c.alertText === 'string' ? c.alertText : '',
+  };
+}
+
+function normalizeGauge(g) {
+  if (!g || typeof g !== 'object') return null;
+  const rows = num(g.rows), per = num(g.per);
+  if (!(rows > 0 && per > 0)) return null;
+  return { rows, per, unit: g.unit === 'cm' ? 'cm' : 'in' };
+}
+
+function normalizeSize(size) {
+  if (!size || typeof size !== 'object') return null;
+  const count = Math.floor(num(size.count));
+  const index = Math.floor(num(size.index, -1));
+  if (count < 2 || count > 15 || index < 0 || index >= count) return null;
+  const others = ['show', 'fade', 'hide'].includes(size.others) ? size.others : 'show';
+  return { count, index, highlight: size.highlight !== false, others };
+}
+
+function normalizeSection(s) {
+  const bar = s.bar && typeof s.bar === 'object' && Number.isFinite(s.bar.y) && Number.isFinite(s.bar.h)
+    ? { page: Math.max(0, Math.floor(num(s.bar.page))), y: s.bar.y, h: s.bar.h }
+    : { ...DEFAULT_BAR };
+  return {
+    id: typeof s.id === 'string' && s.id ? s.id : newId(),
+    name: typeof s.name === 'string' && s.name.trim() ? s.name : 'Main',
+    rows: Math.max(0, num(s.rows)),
+    target: posIntOrNull(s.target),
+    counters: (Array.isArray(s.counters) ? s.counters : []).filter((c) => c && typeof c === 'object').map(normalizeCounter),
+    bar,
+  };
+}
+
+// Fills in every field a project needs. Older projects (one row count, no sections) become
+// a project with a single "Main" section.
+function normalizeProject(raw, id) {
+  const now = Date.now();
+  let sections = (Array.isArray(raw.sections) ? raw.sections : []).filter((s) => s && typeof s === 'object').map(normalizeSection);
+  if (!sections.length) sections = [normalizeSection({ name: 'Main', rows: raw.rows, target: raw.target, counters: raw.counters, bar: raw.bar })];
+  const ids = new Set();
+  for (const s of sections) { if (ids.has(s.id)) s.id = newId(); ids.add(s.id); }
+  const active = sections.find((s) => s.id === raw.activeSection) || sections[0];
+  const p = {
+    ...raw,
+    id,
+    name: typeof raw.name === 'string' && raw.name.trim() ? raw.name : 'Untitled project',
+    notes: typeof raw.notes === 'string' ? raw.notes : '',
+    created: num(raw.created, now),
+    updated: num(raw.updated, now),
+    pattern: raw.pattern && typeof raw.pattern === 'object' ? raw.pattern : null,
+    sections,
+    activeSection: active.id,
+    size: normalizeSize(raw.size),
+    gauge: normalizeGauge(raw.gauge),
+    // Version 1 stored undo steps as JSON strings; later versions store plain objects.
+    history: (Array.isArray(raw.history) ? raw.history : []).map((h) => {
+      try { return typeof h === 'string' ? JSON.parse(h) : h; } catch (err) { return null; }
+    }).filter((h) => h && typeof h === 'object').slice(-HISTORY_LIMIT),
+  };
+  loadSection(p, active);
+  ensurePatternDefaults(p);
+  return p;
+}
+
+/*
+ * Sections: p.sections holds every section's progress. The active section's progress is
+ * also kept directly on the project (p.rows, p.target, p.counters, p.bar), which is what the
+ * rest of the app reads and changes. storeSection() copies it back before saving or switching.
+ */
+function activeSectionOf(p) {
+  return p.sections.find((s) => s.id === p.activeSection) || p.sections[0];
+}
+
+function loadSection(p, s) {
+  p.activeSection = s.id;
+  p.rows = s.rows;
+  p.target = s.target;
+  p.counters = s.counters;
+  p.bar = s.bar;
+}
+
+function storeSection(p) {
+  if (!p.sections) return;
+  const s = activeSectionOf(p);
+  s.rows = p.rows;
+  s.target = p.target;
+  s.counters = p.counters;
+  s.bar = p.bar;
+}
+
+// Brings saved data (or a backup file) up to the current shape and fills in any
+// missing fields, so the rest of the app can rely on them. Throws on data it can't use.
+function migrate(data) {
+  if (!data || !Array.isArray(data.projects)) throw new Error('Not Stitch Keeper data');
+  if (num(data.version, 1) > SCHEMA_VERSION) {
+    throw new Error('This backup was made by a newer version of Stitch Keeper.');
+  }
+  const seen = new Set();
+  const projects = [];
+  for (const raw of data.projects) {
+    if (!raw || typeof raw !== 'object') continue;
+    let id = typeof raw.id === 'string' && raw.id ? raw.id : newId();
+    if (seen.has(id)) id = newId();
+    seen.add(id);
+    projects.push(normalizeProject(raw, id));
+  }
+  return { ...data, version: SCHEMA_VERSION, projects };
+}
+
+let loadProblem = null;
+
 function loadState() {
+  let raw = null;
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) {
-      const data = JSON.parse(raw);
-      if (data && Array.isArray(data.projects)) return data;
-    }
+    raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) return migrate(JSON.parse(raw));
   } catch (err) {
     console.warn('Could not load saved data', err);
+    // Keep the unreadable copy so it isn't overwritten by the next save.
+    if (raw) {
+      try { localStorage.setItem(`stitch-keeper:unreadable-${Date.now()}`, raw); } catch (e) { /* ignore */ }
+      loadProblem = "Your saved projects couldn't be read. A copy was kept; restore a backup file to get them back.";
+    }
   }
-  return { version: 1, projects: [] };
+  return { version: SCHEMA_VERSION, projects: [] };
 }
 
 let state = loadState();
-let saveWarned = false;
 
 function save() {
+  let ok = true;
+  state.projects.forEach(storeSection);
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
   } catch (err) {
     console.warn('Could not save', err);
-    if (!saveWarned) {
-      saveWarned = true;
-      toast('Could not save on this device. Try saving a backup file.');
-    }
+    ok = false;
   }
+  // Stays visible for as long as saving keeps failing.
+  const banner = document.getElementById('save-warning');
+  if (banner) banner.hidden = ok;
+  return ok;
 }
 
 // Ask the browser not to clear our data when space runs low.
 if (navigator.storage && navigator.storage.persist) {
   navigator.storage.persist().catch(() => {});
 }
+
+// Another open copy of the app (a browser tab and the home-screen app) saved: pick up its changes.
+window.addEventListener('storage', (e) => {
+  if (e.key !== STORAGE_KEY || !e.newValue) return;
+  try {
+    state = migrate(JSON.parse(e.newValue));
+    if (document.activeElement && document.activeElement.id === 'notes') document.activeElement.blur();
+    route();
+  } catch (err) { /* ignore a bad write from elsewhere */ }
+});
 
 /* ---------- Helpers ---------- */
 
@@ -64,16 +209,46 @@ function parsePositiveInt(value) {
 }
 
 let toastTimer;
+// The toast stays in the page (just invisible) so screen readers reliably announce it.
 function toast(message) {
   const t = $('#toast');
   t.textContent = message;
-  t.hidden = false;
+  t.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { t.hidden = true; }, 2600);
+  toastTimer = setTimeout(() => { t.classList.remove('show'); }, 2600);
 }
 
-function buzz() {
-  if (navigator.vibrate) navigator.vibrate(15);
+// Is this counter on one of its "remind me" rows right now?
+function counterDue(c) {
+  return !!(c.alertRounds && c.alertRounds.length && c.value > 0 && c.alertRounds.includes(c.value));
+}
+
+// How a counter reads at a glance: "3/8", "repeat 2 of 13", and its reminder when due.
+function counterText(c) {
+  let sub = '';
+  if (c.max) sub = c.times ? `repeat ${c.laps + 1} of ${c.times}` : `repeat ${c.laps + 1}`;
+  const due = counterDue(c) ? (c.alertText || 'Check your pattern') : '';
+  return { value: c.max ? `${c.value}/${c.max}` : String(c.value), sub, due };
+}
+
+// After counting forward: reminders and "last repeat" notices for counters that just changed.
+function counterNotices(counters) {
+  const messages = [];
+  for (const c of counters) {
+    if (counterDue(c)) messages.push(`${c.name}: ${c.alertText || 'check your pattern'}`);
+    if (c.max && c.times && c.laps + 1 === c.times && c.value === c.max) {
+      messages.push(`${c.name}: last row of the last repeat!`);
+    } else if (c.max && c.times && c.laps >= c.times && c.value === 1) {
+      messages.push(`${c.name}: all ${c.times} repeats are done.`);
+    }
+  }
+  return messages;
+}
+
+// A short tap for every count; a double pulse you can feel without looking when a repeat
+// rolls over or you reach your row goal. (Android only; iPhones don't allow vibration.)
+function buzz(special) {
+  if (navigator.vibrate) navigator.vibrate(special ? [20, 80, 20] : 15);
 }
 
 function projectById(id) {
@@ -82,12 +257,15 @@ function projectById(id) {
 
 /* ---------- Counter logic ---------- */
 
+// Returns true when the counter rolls over into its next repeat.
 function stepUp(counter) {
   counter.value += 1;
   if (counter.max && counter.value > counter.max) {
     counter.value = 1;
     counter.laps += 1;
+    return true;
   }
+  return false;
 }
 
 function stepDown(counter) {
@@ -101,7 +279,9 @@ function stepDown(counter) {
 
 // Save a copy of the counts before each change so Undo can restore it.
 function remember(project) {
-  project.history.push(JSON.stringify({ rows: project.rows, counters: project.counters }));
+  project.history.push(JSON.parse(JSON.stringify({
+    sectionId: project.activeSection, rows: project.rows, counters: project.counters, bar: project.bar,
+  })));
   if (project.history.length > HISTORY_LIMIT) project.history.shift();
 }
 
@@ -109,24 +289,60 @@ function changed(project) {
   project.updated = Date.now();
   save();
   renderProject();
+  patternChanged();
 }
 
 /* ---------- Routing ---------- */
 
 let currentId = null;
 let openedFromList = false;
+let openedPatternInApp = false;
 
+// Screens: "#" = project list, "#/p/<id>" = project, "#/p/<id>/pattern" = pattern viewer.
 function route() {
-  const match = location.hash.match(/^#\/p\/(.+)$/);
+  const match = location.hash.match(/^#\/p\/([^/]+)(\/pattern)?$/);
   const project = match ? projectById(decodeURIComponent(match[1])) : null;
+  const onPattern = !!(project && match[2] && project.pattern);
   currentId = project ? project.id : null;
   if (!project) openedFromList = false;
+  if (!onPattern) openedPatternInApp = false;
   $('#projects-view').hidden = !!project;
-  $('#project-view').hidden = !project;
-  if (project) renderProject();
-  else renderList();
+  $('#project-view').hidden = !project || onPattern;
+  $('#pattern-view').hidden = !onPattern;
+  document.body.classList.toggle('no-scroll', onPattern);
+  if (onPattern) showPattern(project);
+  else if (project) renderProject();
+  else {
+    closePatternDoc(); // free the PDF's memory when back on the project list
+    renderList();
+  }
   updateWakeLock();
-  window.scrollTo(0, 0);
+  if (!onPattern) window.scrollTo(0, 0);
+}
+
+// Bluetooth page turners and keyboards: → ↓ Space PageDown count a row; ← ↑ PageUp take one back.
+document.addEventListener('keydown', (e) => {
+  if (!currentId || e.altKey || e.ctrlKey || e.metaKey) return;
+  if (document.querySelector('dialog[open]') || e.target.closest('input, textarea, select, button')) return;
+  const forward = ['ArrowRight', 'ArrowDown', 'PageDown', ' ', 'Enter'];
+  const back = ['ArrowLeft', 'ArrowUp', 'PageUp'];
+  if (forward.includes(e.key)) { e.preventDefault(); if (!e.repeat) bumpRow(1); }
+  else if (back.includes(e.key)) { e.preventDefault(); if (!e.repeat) bumpRow(-1); }
+});
+
+function openPattern(id) {
+  openedPatternInApp = true;
+  history.pushState(null, '', '#/p/' + encodeURIComponent(id) + '/pattern');
+  route();
+}
+
+function goBackFromPattern() {
+  if (openedPatternInApp) {
+    history.back();
+  } else {
+    history.replaceState(null, '', '#/p/' + encodeURIComponent(currentId));
+    route();
+  }
 }
 
 function openProject(id) {
@@ -154,7 +370,8 @@ function renderList() {
   const projects = [...state.projects].sort((a, b) => b.updated - a.updated);
   $('#empty-projects').hidden = projects.length > 0;
   for (const p of projects) {
-    const meta = p.target ? `Row ${p.rows} of ${p.target}` : `Row ${p.rows}`;
+    const rowText = p.target ? `Row ${p.rows} of ${p.target}` : `Row ${p.rows}`;
+    const meta = p.sections.length > 1 ? `${activeSectionOf(p).name} · ${rowText}` : rowText;
     list.append(el('li', {}, [
       el('button', { class: 'project-card', onclick: () => openProject(p.id) }, [
         el('span', { class: 'name', text: p.name }),
@@ -174,54 +391,73 @@ function renderProject() {
   const p = current();
   if (!p) return;
   $('#project-title').textContent = p.name;
+  renderSectionTabs(p);
   $('#row-number').textContent = p.rows;
 
   if (p.target) {
     $('#row-target').textContent = `of ${p.target}`;
     $('#progress').hidden = false;
     $('#progress-bar').style.width = Math.min(100, (p.rows / p.target) * 100) + '%';
+    $('#progress').setAttribute('aria-valuemax', String(p.target));
+    $('#progress').setAttribute('aria-valuenow', String(Math.min(p.rows, p.target)));
   } else {
     $('#row-target').textContent = '';
     $('#progress').hidden = true;
   }
 
   $('#undo-btn').disabled = p.history.length === 0;
-  $('#undo-btn').style.opacity = p.history.length ? '1' : '0.4';
 
   const list = $('#counter-list');
   list.replaceChildren();
   $('#empty-counters').hidden = p.counters.length > 0;
   for (const c of p.counters) {
-    const parts = [];
-    if (c.max) parts.push(`of ${c.max} · repeat ${c.laps + 1}`);
-    if (c.follow) parts.push('moves with rows');
-    list.append(el('li', { class: 'counter' + (c.follow ? ' linked' : '') }, [
+    const text = counterText(c);
+    list.append(el('li', { class: 'counter' + (c.follow ? ' linked' : '') + (text.due ? ' due' : '') }, [
       el('button', { class: 'info', 'aria-label': `Edit ${c.name}`, onclick: () => openCounterDialog(c.id) }, [
-        el('div', { class: 'name', text: c.name }),
-        el('div', { class: 'sub', text: parts.join(' · ') }),
+        el('div', { class: 'name' }, [c.name, ...(c.follow ? [' ', el('span', { class: 'tag', text: 'auto' })] : [])]),
+        el('div', { class: 'sub', text: text.sub }),
+        ...(text.due ? [el('div', { class: 'due-note', text: '⚑ ' + text.due })] : []),
       ]),
       el('button', { class: 'btn', 'aria-label': `${c.name} minus one`, text: '−', onclick: () => bumpCounter(c.id, -1) }),
-      el('span', { class: 'value', text: String(c.value) }),
+      el('span', { class: 'value', 'aria-live': 'polite', text: text.value }),
       el('button', { class: 'btn', 'aria-label': `${c.name} plus one`, text: '+', onclick: () => bumpCounter(c.id, 1) }),
     ]));
   }
+
+  renderPatternSection(p);
 
   const notes = $('#notes');
   if (document.activeElement !== notes) notes.value = p.notes || '';
 }
 
+const DOUBLE_TAP_MS = 300;
+let lastRowPlus = 0;
+
 function bumpRow(delta) {
   const p = current();
   if (!p) return;
   if (delta < 0 && p.rows === 0) return;
+  if (delta > 0) {
+    // A shaky double tap shouldn't count two rows.
+    const now = Date.now();
+    if (now - lastRowPlus < DOUBLE_TAP_MS) return;
+    lastRowPlus = now;
+  }
   remember(p);
   p.rows += delta;
+  let rolledOver = false;
   for (const c of p.counters) {
-    if (c.follow) (delta > 0 ? stepUp : stepDown)(c);
+    if (!c.follow) continue;
+    if (delta > 0) rolledOver = stepUp(c) || rolledOver;
+    else stepDown(c);
   }
-  buzz();
+  moveBarForRows(p, delta);
+  const reachedGoal = delta > 0 && p.target && p.rows === p.target;
+  const messages = delta > 0 ? counterNotices(p.counters.filter((c) => c.follow)) : [];
+  if (reachedGoal) messages.push(`You reached row ${p.target}!`);
+  buzz(rolledOver || messages.length > 0);
   changed(p);
-  if (delta > 0 && p.target && p.rows === p.target) toast(`You reached row ${p.target}!`);
+  if (messages.length) toast(messages.join(' · '));
 }
 
 function bumpCounter(counterId, delta) {
@@ -229,17 +465,28 @@ function bumpCounter(counterId, delta) {
   const c = p && p.counters.find((x) => x.id === counterId);
   if (!c) return;
   remember(p);
-  (delta > 0 ? stepUp : stepDown)(c);
-  buzz();
+  const rolledOver = delta > 0 ? stepUp(c) : (stepDown(c), false);
+  const messages = delta > 0 ? counterNotices([c]) : [];
+  buzz(rolledOver || messages.length > 0);
   changed(p);
+  if (messages.length) toast(messages.join(' · '));
 }
 
 function undo() {
   const p = current();
   if (!p || p.history.length === 0) return;
-  const snapshot = JSON.parse(p.history.pop());
+  const snapshot = p.history.pop();
+  const section = snapshot.sectionId && p.sections.find((s) => s.id === snapshot.sectionId);
+  if (section && section.id !== p.activeSection) {
+    storeSection(p);
+    loadSection(p, section);
+  }
   p.rows = snapshot.rows;
   p.counters = snapshot.counters;
+  if (snapshot.bar) {
+    p.bar = snapshot.bar;
+    viewer.pendingScroll = true;
+  }
   changed(p);
   toast('Undone');
 }
@@ -249,20 +496,32 @@ $('#row-minus').addEventListener('click', () => bumpRow(-1));
 $('#undo-btn').addEventListener('click', undo);
 $('#back-btn').addEventListener('click', goToList);
 
-let notesTimer;
+let notesTimer = null;
+let notesProject = null;
+
+// Saves typed notes right away (also used when the app is hidden, since phones may close it).
+function flushNotes() {
+  if (!notesTimer) return;
+  clearTimeout(notesTimer);
+  notesTimer = null;
+  if (notesProject) notesProject.updated = Date.now();
+  if (save()) {
+    const saved = $('#notes-saved');
+    saved.hidden = false;
+    setTimeout(() => { saved.hidden = true; }, 1200);
+  }
+}
+
 $('#notes').addEventListener('input', (e) => {
   const p = current();
   if (!p) return;
   p.notes = e.target.value;
+  notesProject = p;
   clearTimeout(notesTimer);
-  notesTimer = setTimeout(() => {
-    p.updated = Date.now();
-    save();
-    const saved = $('#notes-saved');
-    saved.hidden = false;
-    setTimeout(() => { saved.hidden = true; }, 1200);
-  }, 400);
+  notesTimer = setTimeout(flushNotes, 400);
 });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushNotes(); });
+window.addEventListener('pagehide', flushNotes);
 
 /* ---------- Dialogs ---------- */
 
@@ -280,9 +539,7 @@ function openProjectDialog(id) {
   form.reset();
   $('#project-dialog-title').textContent = p ? 'Edit project' : 'New project';
   $('#delete-project-btn').hidden = !p;
-  $('#reset-rows-btn').hidden = !p;
   form.elements.name.value = p ? p.name : '';
-  form.elements.target.value = p && p.target ? p.target : '';
   $('#project-dialog').showModal();
 }
 
@@ -294,34 +551,160 @@ $('#project-form').addEventListener('submit', (e) => {
   const form = e.target;
   const name = form.elements.name.value.trim();
   if (!name) return;
-  const target = parsePositiveInt(form.elements.target.value);
   $('#project-dialog').close();
 
   if (editingProjectId) {
     const p = projectById(editingProjectId);
     p.name = name;
-    p.target = target;
     changed(p);
   } else {
-    const now = Date.now();
-    const p = {
-      id: newId(), name, target, rows: 0, counters: [], notes: '',
-      history: [], created: now, updated: now,
-    };
+    const p = normalizeProject({ name }, newId());
     state.projects.push(p);
     save();
     openProject(p.id);
   }
 });
 
-$('#reset-rows-btn').addEventListener('click', () => {
-  const p = projectById(editingProjectId);
+/* ---------- Sections (Yoke, Body, Sleeve 1, ...) ---------- */
+
+let editingSectionId = null; // null = adding a new section
+
+function switchSection(p, sectionId) {
+  const s = p.sections.find((x) => x.id === sectionId);
+  if (!s || s.id === p.activeSection) return;
+  storeSection(p);
+  loadSection(p, s);
+  viewer.pendingScroll = true; // each section remembers its own place in the pattern
+  changed(p);
+}
+
+function renderSectionTabs(p) {
+  const strip = $('#section-tabs');
+  strip.replaceChildren(
+    ...p.sections.map((s) => {
+      const active = s.id === p.activeSection;
+      return el('button', {
+        class: 'section-tab' + (active ? ' active' : ''),
+        'aria-pressed': String(active),
+        title: active ? 'Tap again to rename or change this section' : `Switch to ${s.name}`,
+        onclick: () => (active ? openSectionDialog(s.id) : switchSection(p, s.id)),
+      }, [s.name, ...(active ? [el('span', { class: 'edit-hint', 'aria-hidden': 'true', text: ' ✎' })] : [])]);
+    }),
+    el('button', { class: 'section-tab add', text: '+ Section', onclick: () => openSectionDialog(null) }),
+  );
+}
+
+function openSectionDialog(id) {
+  const p = current();
   if (!p) return;
+  const s = id ? p.sections.find((x) => x.id === id) : null;
+  editingSectionId = s ? s.id : null;
+  const form = $('#section-form');
+  form.reset();
+  $('#section-dialog-title').textContent = s ? 'Edit section' : 'New section';
+  form.elements.name.value = s ? s.name : '';
+  form.elements.target.value = s ? ((s.id === p.activeSection ? p.target : s.target) || '') : '';
+  $('#copy-counters-row').hidden = !!s || p.counters.length === 0;
+  $('#copy-counters-name').textContent = activeSectionOf(p).name;
+  $('#reset-rows-btn').hidden = !s;
+  $('#delete-section-btn').hidden = !s || p.sections.length < 2;
+  const g = p.gauge || (p.pattern && p.pattern.gauge) || null;
+  $('#gauge-source').hidden = !!p.gauge || !g;
+  form.elements.gaugeRows.value = g ? g.rows : '';
+  form.elements.gaugePer.value = g ? g.per : '';
+  form.elements.unit.value = g ? g.unit : 'in';
+  $('#gauge-box').open = false;
+  updateGauge();
+  $('#section-dialog').showModal();
+}
+
+// "8½", "8 1/2", "8.5" or "20,5" → a number.
+function parseLength(text) {
+  const t = String(text).trim().replace(',', '.');
+  const fr = { '½': 0.5, '¼': 0.25, '¾': 0.75, '⅓': 1 / 3, '⅔': 2 / 3, '⅛': 0.125, '⅜': 0.375, '⅝': 0.625, '⅞': 0.875 };
+  let m = t.match(/^(\d+(?:\.\d+)?)?\s*([½¼¾⅓⅔⅛⅜⅝⅞])?$/);
+  if (m && (m[1] || m[2])) return num(parseFloat(m[1] || '0')) + (m[2] ? fr[m[2]] : 0);
+  m = t.match(/^(?:(\d+)\s+)?(\d+)\s*\/\s*(\d+)$/);
+  if (m && +m[3]) return (m[1] ? +m[1] : 0) + m[2] / m[3];
+  return NaN;
+}
+
+function gaugeRows() {
+  const f = $('#section-form').elements;
+  const rows = parseFloat(f.gaugeRows.value), per = parseFloat(f.gaugePer.value), len = parseLength(f.workLength.value);
+  if (!(rows > 0 && per > 0 && len > 0)) return null;
+  return Math.round((len * rows) / per);
+}
+
+function updateGauge() {
+  const f = $('#section-form').elements;
+  const n = gaugeRows();
+  $('#gauge-result').textContent = n
+    ? `${f.workLength.value.trim()} ${f.unit.value} ≈ ${n} rows at your gauge.`
+    : 'Enter your gauge and the length to work.';
+  $('#gauge-use').hidden = !n;
+}
+
+$('#section-form').addEventListener('input', updateGauge);
+$('#gauge-use').addEventListener('click', () => {
+  const n = gaugeRows();
+  if (!n) return;
+  $('#section-form').elements.target.value = n;
+  toast(`Row goal set to ${n}. Measure to be sure; row gauge can drift.`);
+});
+
+$('#section-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const p = current();
+  const form = e.target;
+  const name = form.elements.name.value.trim();
+  if (!p || !name) return;
+  const target = parsePositiveInt(form.elements.target.value);
+  $('#section-dialog').close();
+  const gRows = parseFloat(form.elements.gaugeRows.value), gPer = parseFloat(form.elements.gaugePer.value);
+  if (gRows > 0 && gPer > 0) p.gauge = { rows: gRows, per: gPer, unit: form.elements.unit.value };
+
+  if (editingSectionId) {
+    const s = p.sections.find((x) => x.id === editingSectionId);
+    s.name = name;
+    if (s.id === p.activeSection) p.target = target;
+    else s.target = target;
+    changed(p);
+  } else {
+    // "Copy counters" sets up Sleeve 2 like Sleeve 1, with every count back at 0.
+    const copy = form.elements.copy.checked;
+    const counters = copy ? p.counters.map((c) => ({ ...c, id: newId(), value: 0, laps: 0 })) : [];
+    const s = normalizeSection({ name, target, counters, bar: { ...p.bar } });
+    storeSection(p);
+    p.sections.push(s);
+    loadSection(p, s);
+    changed(p);
+    toast(`Now counting ${name}.`);
+  }
+});
+
+$('#reset-rows-btn').addEventListener('click', () => {
+  const p = current();
+  if (!p) return;
+  if (editingSectionId !== p.activeSection) switchSection(p, editingSectionId);
   remember(p);
   p.rows = 0;
-  $('#project-dialog').close();
+  $('#section-dialog').close();
   changed(p);
   toast('Rows reset to 0. Tap ↶ to undo.');
+});
+
+$('#delete-section-btn').addEventListener('click', () => {
+  const p = current();
+  const s = p && p.sections.find((x) => x.id === editingSectionId);
+  if (!s || p.sections.length < 2) return;
+  if (!confirm(`Delete the section “${s.name}” and its counts? This can't be undone.`)) return;
+  storeSection(p);
+  p.sections = p.sections.filter((x) => x.id !== s.id);
+  p.history = p.history.filter((h) => h.sectionId !== s.id);
+  if (p.activeSection === s.id) loadSection(p, p.sections[0]);
+  $('#section-dialog').close();
+  changed(p);
 });
 
 $('#delete-project-btn').addEventListener('click', () => {
@@ -330,6 +713,8 @@ $('#delete-project-btn').addEventListener('click', () => {
   if (!confirm(`Delete “${p.name}”? This can't be undone.`)) return;
   state.projects = state.projects.filter((x) => x.id !== p.id);
   save();
+  if (viewer.projectId === p.id) closePatternDoc();
+  deletePatternFile(p.id);
   $('#project-dialog').close();
   goToList();
 });
@@ -349,6 +734,9 @@ function openCounterDialog(id) {
   form.elements.name.value = c ? c.name : '';
   form.elements.max.value = c && c.max ? c.max : '';
   form.elements.follow.checked = c ? c.follow : true;
+  form.elements.times.value = c && c.times ? c.times : '';
+  form.elements.alertRounds.value = c && c.alertRounds ? c.alertRounds.join(', ') : '';
+  form.elements.alertText.value = c && c.alertText ? c.alertText : '';
   $('#counter-dialog').showModal();
 }
 
@@ -362,20 +750,34 @@ $('#counter-form').addEventListener('submit', (e) => {
   if (!p || !name) return;
   const max = parsePositiveInt(form.elements.max.value);
   const follow = form.elements.follow.checked;
+  const times = max ? parsePositiveInt(form.elements.times.value) : null;
+  const alertRounds = parseRoundList(form.elements.alertRounds.value, max);
+  const alertText = form.elements.alertText.value.trim();
   $('#counter-dialog').close();
 
   const c = editingCounterId && p.counters.find((x) => x.id === editingCounterId);
+  const settings = { name, max, follow, times, alertRounds, alertText };
   if (c) {
-    c.name = name;
-    c.max = max;
-    c.follow = follow;
+    Object.assign(c, settings);
     if (max && c.value > max) c.value = max;
     if (!max) c.laps = 0;
   } else {
-    p.counters.push({ id: newId(), name, max, follow, value: 0, laps: 0 });
+    p.counters.push({ id: newId(), ...settings, value: 0, laps: 0 });
   }
   changed(p);
 });
+
+// "1, 2" or "1-2" → [1, 2]; ignores anything outside 1..max.
+function parseRoundList(text, max) {
+  const rounds = new Set();
+  for (const part of String(text).split(/[,\s]+/)) {
+    const range = part.match(/^(\d+)\s*[-–]\s*(\d+)$/);
+    const [lo, hi] = range ? [Number(range[1]), Number(range[2])] : [Number(part), Number(part)];
+    if (!Number.isInteger(lo) || !Number.isInteger(hi) || hi - lo > 500) continue;
+    for (let n = lo; n <= hi; n++) if (n >= 1 && (!max || n <= max)) rounds.add(n);
+  }
+  return [...rounds].sort((a, b) => a - b);
+}
 
 $('#reset-counter-btn').addEventListener('click', () => {
   const p = current();
@@ -401,54 +803,100 @@ $('#delete-counter-btn').addEventListener('click', () => {
 
 /* ---------- Backup ---------- */
 
-$('#menu-btn').addEventListener('click', () => $('#menu-dialog').showModal());
+const LAST_BACKUP_KEY = 'stitch-keeper:last-backup';
+const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
-$('#export-btn').addEventListener('click', () => {
-  const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
-  const url = URL.createObjectURL(blob);
-  const a = el('a', { href: url, download: `stitch-keeper-backup-${new Date().toISOString().slice(0, 10)}.json` });
-  document.body.append(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+function showLastBackup() {
+  let when = null;
+  try { when = Number(localStorage.getItem(LAST_BACKUP_KEY)) || null; } catch (err) { /* ignore */ }
+  $('#last-backup').textContent = when
+    ? `Last backup: ${new Date(when).toLocaleDateString(undefined, { dateStyle: 'medium' })}`
+    : 'No backup saved yet.';
+}
+
+$('#menu-btn').addEventListener('click', () => {
+  showLastBackup();
+  $('#menu-dialog').showModal();
+});
+
+$('#export-btn').addEventListener('click', async () => {
+  flushNotes();
+  state.projects.forEach(storeSection);
+  // Undo steps aren't needed in a backup and only make it bigger.
+  const data = { ...state, exported: Date.now(), projects: state.projects.map((p) => ({ ...p, history: [] })) };
+  const name = `stitch-keeper-backup-${new Date().toISOString().slice(0, 10)}.json`;
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+  try {
+    // Download links are unreliable in iPhone/iPad home-screen apps; the share sheet ("Save to Files") works.
+    const file = new File([blob], name, { type: 'application/json' });
+    if (isIOS && navigator.canShare && navigator.canShare({ files: [file] })) {
+      await navigator.share({ files: [file], title: 'Stitch Keeper backup' });
+    } else {
+      const url = URL.createObjectURL(blob);
+      const a = el('a', { href: url, download: name });
+      document.body.append(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+    try { localStorage.setItem(LAST_BACKUP_KEY, String(Date.now())); } catch (err) { /* ignore */ }
+    showLastBackup();
+  } catch (err) {
+    if (err && err.name !== 'AbortError') toast("Couldn't save the backup file.");
+  }
 });
 
 $('#import-input').addEventListener('change', async (e) => {
   const file = e.target.files[0];
   e.target.value = '';
   if (!file) return;
+  let data;
   try {
-    const data = JSON.parse(await file.text());
-    if (!data || !Array.isArray(data.projects)) throw new Error('Not a Stitch Keeper backup');
-    const count = data.projects.length;
-    if (!confirm(`Replace the projects on this device with the ${count} project(s) in this backup?`)) return;
-    state = data;
-    save();
-    $('#menu-dialog').close();
-    route();
-    toast('Backup restored');
+    data = migrate(JSON.parse(await file.text()));
   } catch (err) {
-    toast("That file doesn't look like a Stitch Keeper backup.");
+    toast(err && /newer version/.test(err.message) ? err.message : "That file doesn't look like a Stitch Keeper backup.");
+    return;
   }
+  const count = data.projects.length;
+  if (!confirm(`Replace the projects on this device with the ${count} project(s) in this backup?`)) return;
+  // Keep what was here before, in case the wrong file was picked.
+  try { localStorage.setItem('stitch-keeper:before-restore', JSON.stringify(state)); } catch (err) { /* no room; carry on */ }
+  closePatternDoc();
+  state = data;
+  if (!save()) return;
+  $('#menu-dialog').close();
+  history.replaceState(null, '', location.pathname + location.search);
+  openedFromList = false;
+  route();
+  reconcilePatterns();
+  toast(`Backup restored (${count} project${count === 1 ? '' : 's'})`);
 });
 
 /* ---------- Keep screen on ---------- */
 
 let wakeLock = null;
+let wakeRequesting = false;
 
 async function updateWakeLock() {
   const want = $('#wake-toggle').checked && currentId && document.visibilityState === 'visible';
-  if (want && !wakeLock) {
+  if (want && !wakeLock && !wakeRequesting) {
+    wakeRequesting = true; // stops two requests racing and leaving a lock stuck on
     try {
-      wakeLock = await navigator.wakeLock.request('screen');
-      wakeLock.addEventListener('release', () => { wakeLock = null; });
+      const lock = await navigator.wakeLock.request('screen');
+      lock.addEventListener('release', () => { if (wakeLock === lock) wakeLock = null; });
+      wakeLock = lock;
+      if (!($('#wake-toggle').checked && currentId && document.visibilityState === 'visible')) updateWakeLock();
     } catch (err) {
       $('#wake-toggle').checked = false;
+      try { localStorage.setItem('stitch-keeper:wake', '0'); } catch (e) { /* ignore */ }
       toast("This browser can't keep the screen on.");
+    } finally {
+      wakeRequesting = false;
     }
   } else if (!want && wakeLock) {
-    wakeLock.release().catch(() => {});
+    const lock = wakeLock;
     wakeLock = null;
+    lock.release().catch(() => {});
   }
 }
 
@@ -456,10 +904,15 @@ try {
   $('#wake-toggle').checked = localStorage.getItem('stitch-keeper:wake') === '1';
 } catch (err) { /* ignore */ }
 
-$('#wake-toggle').addEventListener('change', (e) => {
-  try { localStorage.setItem('stitch-keeper:wake', e.target.checked ? '1' : '0'); } catch (err) { /* ignore */ }
-  updateWakeLock();
-});
+// The same setting appears on the project screen and in the pattern viewer's ⋯ menu.
+$('#wake-toggle-viewer').checked = $('#wake-toggle').checked;
+for (const id of ['#wake-toggle', '#wake-toggle-viewer']) {
+  $(id).addEventListener('change', (e) => {
+    $('#wake-toggle').checked = $('#wake-toggle-viewer').checked = e.target.checked;
+    try { localStorage.setItem('stitch-keeper:wake', e.target.checked ? '1' : '0'); } catch (err) { /* ignore */ }
+    updateWakeLock();
+  });
+}
 document.addEventListener('visibilitychange', updateWakeLock);
 
 /* ---------- Offline support ---------- */
@@ -468,4 +921,20 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   navigator.serviceWorker.register('sw.js').catch((err) => console.warn('Offline mode unavailable', err));
 }
 
+initPatternViewer();
 route();
+reconcilePatterns();
+if (loadProblem) toast(loadProblem);
+
+// On iPhone/iPad in a Safari tab, suggest the Home Screen (Safari tabs can lose data after 7 days).
+(function installHint() {
+  const standalone = navigator.standalone || window.matchMedia('(display-mode: standalone)').matches;
+  let dismissed = false;
+  try { dismissed = localStorage.getItem('stitch-keeper:install-hint') === '1'; } catch (err) { /* ignore */ }
+  if (!isIOS || standalone || dismissed) return;
+  $('#install-hint').hidden = false;
+  $('#install-hint-close').addEventListener('click', () => {
+    $('#install-hint').hidden = true;
+    try { localStorage.setItem('stitch-keeper:install-hint', '1'); } catch (err) { /* ignore */ }
+  });
+})();

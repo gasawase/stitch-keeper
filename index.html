@@ -5,7 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Stitch Keeper</title>
   <meta name="description" content="Row counters and project notes for knitting. Works offline.">
-  <meta name="theme-color" content="#8a4f7d">
+  <meta name="theme-color" content="#faf6f2" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#1b1619" media="(prefers-color-scheme: dark)">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
@@ -14,6 +15,10 @@
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
+  <div id="save-warning" class="save-warning" role="alert" hidden>
+    Changes aren't being saved on this device (it may be out of space). Save a backup file from the ⋯ menu.
+  </div>
+
   <!-- Project list -->
   <section id="projects-view" class="view">
     <header class="topbar">
@@ -23,6 +28,10 @@
     <main class="content">
       <ul id="project-list" class="project-list"></ul>
       <p id="empty-projects" class="empty" hidden>No projects yet. Start one below.</p>
+      <div id="install-hint" class="install-hint" hidden>
+        <p><strong>Tip:</strong> add Stitch Keeper to your Home Screen (Share button → “Add to Home Screen”). In a Safari tab, iPhones and iPads can delete saved projects after a week without use.</p>
+        <button class="btn small" id="install-hint-close">Got it</button>
+      </div>
       <button class="btn primary wide" id="new-project-btn">+ New project</button>
     </main>
   </section>
@@ -35,15 +44,16 @@
       <button class="icon-btn" id="edit-project-btn" aria-label="Edit project">✎</button>
     </header>
     <main class="content">
-      <div class="main-counter">
+      <nav id="section-tabs" class="section-tabs" aria-label="Sections"></nav>
+      <div class="main-counter" aria-live="polite">
         <div class="label">Row</div>
         <div class="row-number" id="row-number">0</div>
         <div class="row-target" id="row-target"></div>
-        <div class="progress" id="progress" hidden><div id="progress-bar"></div></div>
+        <div class="progress" id="progress" role="progressbar" aria-label="Section progress" aria-valuemin="0" hidden><div id="progress-bar"></div></div>
       </div>
 
       <div class="main-controls">
-        <button class="btn round" id="row-minus" aria-label="Row minus one">−</button>
+        <button class="btn round minus" id="row-minus" aria-label="Row minus one">−1</button>
         <button class="btn plus" id="row-plus" aria-label="Row plus one">+1 row</button>
         <button class="btn round" id="undo-btn" aria-label="Undo">↶</button>
       </div>
@@ -58,10 +68,16 @@
       </p>
 
       <div class="section-head">
-        <h2>Notes</h2>
+        <h2>Pattern</h2>
+      </div>
+      <div id="pattern-section"></div>
+      <input type="file" id="pattern-input" accept="application/pdf,.pdf" hidden>
+
+      <div class="section-head">
+        <h2 id="notes-heading">Notes</h2>
         <span class="saved" id="notes-saved" hidden>Saved</span>
       </div>
-      <textarea id="notes" rows="5" placeholder="Needle size, changes you made, where you left off…"></textarea>
+      <textarea id="notes" aria-labelledby="notes-heading" rows="5" placeholder="Needle size, changes you made, where you left off…"></textarea>
 
       <label class="toggle">
         <input type="checkbox" id="wake-toggle">
@@ -70,6 +86,56 @@
     </main>
   </section>
 
+  <!-- Pattern viewer -->
+  <section id="pattern-view" class="pattern-view" hidden>
+    <header class="topbar">
+      <button class="icon-btn" id="pattern-back" aria-label="Back to project">‹</button>
+      <h1 id="pattern-title" class="truncate"></h1>
+      <button class="icon-btn" id="zoom-out" aria-label="Zoom out">
+        <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M15.5 15.5 21 21M7.5 10.5h6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      </button>
+      <button class="icon-btn" id="zoom-in" aria-label="Zoom in">
+        <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M15.5 15.5 21 21M7.5 10.5h6M10.5 7.5v6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      </button>
+      <button class="icon-btn" id="pattern-settings-btn" aria-label="Highlight bar settings">⋯</button>
+    </header>
+    <div id="pages" class="pages"></div>
+    <aside class="pattern-side">
+    <div id="pattern-counters" class="pattern-counters" aria-label="Counters"></div>
+    <footer class="pattern-footer">
+      <button class="btn round minus" id="pattern-minus" aria-label="Row minus one">−1</button>
+      <div class="mini-count" aria-live="polite"><span class="sr-only">Row </span><span id="pattern-row">0</span><small id="pattern-row-target"></small></div>
+      <button class="btn plus" id="pattern-plus" aria-label="Row plus one">+1 row</button>
+      <button class="btn round" id="pattern-undo" aria-label="Undo">↶</button>
+    </footer>
+    </aside>
+  </section>
+
+  <dialog id="pattern-settings-dialog">
+    <form method="dialog" id="pattern-settings-form">
+      <h2>Highlight bar</h2>
+      <label class="toggle">
+        <input type="checkbox" name="follow">
+        <span>Move the bar with each row</span>
+      </label>
+      <fieldset class="choice">
+        <legend>Direction</legend>
+        <label class="toggle"><input type="radio" name="dir" value="down"> <span>Down — written instructions</span></label>
+        <label class="toggle"><input type="radio" name="dir" value="up"> <span>Up — charts (read bottom to top)</span></label>
+      </fieldset>
+      <button type="button" class="btn" id="viewer-size-btn">Your size…</button>
+      <label class="toggle">
+        <input type="checkbox" id="wake-toggle-viewer">
+        <span>Keep screen on</span>
+      </label>
+      <p class="hint">Drag the bar to move it, drag its bottom tab to fit one row, or press and hold anywhere on the page to move it there. Pinch to zoom.</p>
+      <div class="dialog-actions">
+        <span class="spacer"></span>
+        <button type="button" class="btn primary" data-close>Done</button>
+      </div>
+    </form>
+  </dialog>
+
   <!-- Project dialog -->
   <dialog id="project-dialog">
     <form method="dialog" id="project-form">
@@ -77,12 +143,93 @@
       <label>Name
         <input name="name" required maxlength="80" placeholder="e.g. Cozy cabled hat">
       </label>
+      <div class="dialog-actions">
+        <button type="button" class="btn danger" id="delete-project-btn" hidden>Delete</button>
+        <span class="spacer"></span>
+        <button type="button" class="btn" data-close>Cancel</button>
+        <button type="submit" class="btn primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- What to do with a number tapped in the pattern -->
+  <dialog id="number-dialog">
+    <div class="dialog-body">
+      <h2>Your size: <span id="number-value"></span></h2>
+      <p class="number-quote" id="number-quote"></p>
+      <div class="number-actions" id="number-actions"></div>
+      <div class="dialog-actions">
+        <span class="spacer"></span>
+        <button type="button" class="btn" data-close>Close</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Size dialog -->
+  <dialog id="size-dialog">
+    <form method="dialog" id="size-form">
+      <h2>Your size</h2>
+      <p class="hint" id="size-detected"></p>
+      <div id="size-choices" class="size-choices"></div>
+      <div id="size-manual" class="size-manual">
+        <label>How many sizes does the pattern list?
+          <input name="count" type="number" min="2" max="15" inputmode="numeric" placeholder="e.g. 9">
+        </label>
+        <label>Which one is yours? <span class="hint">(1 = the first number in each list)</span>
+          <input name="index" type="number" min="1" max="15" inputmode="numeric" placeholder="e.g. 2">
+        </label>
+      </div>
+      <label class="toggle">
+        <input type="checkbox" name="highlight" checked>
+        <span>Highlight my numbers in the pattern</span>
+      </label>
+      <fieldset class="others-choice">
+        <legend>Other sizes' numbers</legend>
+        <label><input type="radio" name="others" value="show"><span>Show</span></label>
+        <label><input type="radio" name="others" value="fade" checked><span>Fade</span></label>
+        <label><input type="radio" name="others" value="hide"><span>Hide</span></label>
+      </fieldset>
+      <div class="dialog-actions">
+        <button type="button" class="btn danger" id="size-clear" hidden>Clear</button>
+        <span class="spacer"></span>
+        <button type="button" class="btn" data-close>Cancel</button>
+        <button type="submit" class="btn primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Section dialog -->
+  <dialog id="section-dialog">
+    <form method="dialog" id="section-form">
+      <h2 id="section-dialog-title">New section</h2>
+      <label>Name
+        <input name="name" required maxlength="40" placeholder="e.g. Yoke, Body, Sleeve 1">
+      </label>
       <label>Total rows in this section <span class="hint">(optional)</span>
-        <input name="target" type="number" min="1" inputmode="numeric" placeholder="e.g. 40">
+        <input name="target" type="number" min="1" inputmode="numeric" placeholder="e.g. 34">
+      </label>
+      <details class="gauge-box" id="gauge-box">
+        <summary>Work to a length? <span class="hint">(e.g. “until 8½ in from underarm”)</span></summary>
+        <div class="gauge-grid">
+          <label>Your row gauge <span class="hint" id="gauge-source" hidden>(from the pattern; use yours if it's different)</span>
+            <span class="inline-inputs"><input name="gaugeRows" type="number" min="1" step="any" inputmode="decimal" placeholder="28"> rows in
+            <input name="gaugePer" type="number" min="0.5" step="any" inputmode="decimal" placeholder="4"></span>
+          </label>
+          <label>Length to work
+            <span class="inline-inputs"><input name="workLength" type="text" inputmode="decimal" placeholder="8½">
+            <select name="unit"><option value="in">in</option><option value="cm">cm</option></select></span>
+          </label>
+        </div>
+        <p class="gauge-result" id="gauge-result" aria-live="polite"></p>
+        <button type="button" class="btn small" id="gauge-use" hidden>Use as row goal</button>
+      </details>
+      <label class="toggle" id="copy-counters-row">
+        <input type="checkbox" name="copy">
+        <span>Copy counters from <span id="copy-counters-name"></span> <span class="hint">(handy for Sleeve 2)</span></span>
       </label>
       <button type="button" class="btn" id="reset-rows-btn" hidden>Reset row count to 0</button>
       <div class="dialog-actions">
-        <button type="button" class="btn danger" id="delete-project-btn" hidden>Delete</button>
+        <button type="button" class="btn danger" id="delete-section-btn" hidden>Delete</button>
         <span class="spacer"></span>
         <button type="button" class="btn" data-close>Cancel</button>
         <button type="submit" class="btn primary">Save</button>
@@ -97,14 +244,23 @@
       <label>Name
         <input name="name" required maxlength="40" placeholder="e.g. Cable repeat">
       </label>
-      <label>Repeats every <span class="hint">(optional, e.g. 8 for an 8-row repeat)</span>
+      <label>Rows in each repeat <span class="hint">(optional, e.g. 4 for “Repeat Rounds 1–4”)</span>
         <input name="max" type="number" min="1" inputmode="numeric" placeholder="No limit">
+      </label>
+      <label>Total repeats <span class="hint">(optional; “repeat N more times” = N + 1)</span>
+        <input name="times" type="number" min="1" inputmode="numeric" placeholder="Not set">
+      </label>
+      <label>Remind me on rows <span class="hint">(optional, e.g. “1, 2” for the increase rounds)</span>
+        <input name="alertRounds" inputmode="numeric" placeholder="e.g. 1, 2">
+      </label>
+      <label>Reminder <span class="hint">(what to show on those rows)</span>
+        <input name="alertText" maxlength="60" placeholder="e.g. Increase round">
       </label>
       <label class="toggle">
         <input type="checkbox" name="follow" checked>
         <span>Advance with each row</span>
       </label>
-      <p class="hint">When this is on, tapping “+1 row” moves this counter too.</p>
+      <p class="hint">When this is on, tapping “+1 row” moves this counter too. Tip: once you've picked your size, tap your highlighted number in the pattern to fill this in.</p>
       <button type="button" class="btn" id="reset-counter-btn" hidden>Reset counter to 0</button>
       <div class="dialog-actions">
         <button type="button" class="btn danger" id="delete-counter-btn" hidden>Delete</button>
@@ -119,7 +275,8 @@
   <dialog id="menu-dialog">
     <div class="dialog-body">
       <h2>Backup</h2>
-      <p class="hint">Your projects are saved on this device only. Save a backup file now and then, or use one to move your projects to another device.</p>
+      <p class="hint">Your projects are saved on this device only. Save a backup file now and then, or use one to move your projects to another device. Pattern PDFs aren't in the backup; attach them again on the new device.</p>
+      <p class="hint" id="last-backup"></p>
       <button class="btn wide" id="export-btn">Save backup file</button>
       <label class="btn wide file-btn">Restore from backup…
         <input type="file" id="import-input" accept="application/json,.json" hidden>
@@ -131,8 +288,10 @@
     </div>
   </dialog>
 
-  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
+  <script src="sizes.js"></script>
+  <script src="pattern.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
