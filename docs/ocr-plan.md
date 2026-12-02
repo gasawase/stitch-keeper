@@ -12,9 +12,11 @@ Stitch Keeper reads a pattern PDF's text with pdf.js (`pageText()` in `pattern.j
 
 A **scanned** PDF has no text, just pictures of pages, so none of that works. `analyzePattern()` sets `pattern.noText = true` for these. One of the user's five patterns, `Patterns/SOS_Basic_Sock.pdf`, is scanned.
 
-**Decision (agreed with the user, after the persona reviews):**
-- OCR runs **on the PC** with OCRmyPDF, not in the app. OCRmyPDF writes a hidden text layer into the PDF, which the app already reads, so the size features work as they are.
-- Do **not** add Tesseract.js or other on-device OCR.
+**Decision (updated with the user on 2026-12-02, replacing the earlier "PC only" decision):**
+- **Everything lives in the app.** Users won't trust or want to run a separate tool, so the app reads scans itself, on the device, with Tesseract.js (the same Tesseract engine, built for browsers). It must work offline: vendor it in `lib/` like pdf.js, and cache it in the service worker.
+- **The PC tool stays as an optional extra** (`tools/ocr_pattern.py`, done in step 1). It gives a slightly cleaner read (pages straightened, and cleaned if unpaper is installed) and writes the text into the PDF itself. Nobody has to use it.
+- Both write the **same OCR data** (the `stitch-keeper-ocr.json` shape below), so the flags, banner, and check screen in steps 3–5 work the same whichever one read the scan.
+- **Keep every word's confidence**, not just the unsure ones. The user wants to average them later and accept or reject changes based on confidence (see "Later" at the end).
 
 **The main risk is wrong numbers that look right.** Tesseract misreads:
 - ½ as `1/2`, `%`, `4`, or `Y2`
@@ -38,7 +40,13 @@ So everything OCR'd must be easy to check and fix. Places where the OCR was unsu
 
 ---
 
-## Step 1: The PC OCR tool
+## Step 1: The PC OCR tool (done)
+
+**Built on branch `ocr`, with these changes from the plan below:**
+- Confidences come from **OCRmyPDF's own hOCR files** (`-k --pdf-renderer hocr`), not a second Tesseract pass. A second pass could read a word differently from the text layer (it read `75/25` as `75125`), so its flags didn't always match the text the app sees.
+- `--clean` is used only when `unpaper` is installed (it has no Windows installer; Chocolatey has it: `choco install unpaper`). The tool also looks in Chocolatey's folder, since a terminal opened before installing doesn't have it on PATH.
+- The JSON also keeps every word: each page has `"source"` (`"ocr"`, or `"text"` for a page that already had text and was kept), `"avg_conf"`, and `"all_words": [[text, conf, x, y, w, h], ...]`; the top level has `"avg_conf"` for the whole pattern. It's stored compactly (about 150 KB for a 12-page pattern).
+- On the scanned sock pattern: average confidence 93.8, 4 sizes found, all 17 size lists with the right number of entries, 20 places flagged.
 
 Create `tools/ocr_pattern.py` and `tools/ocr-pattern.bat`, in the same style as `tools/web_to_pdf.py` and `tools/web-to-pdf.bat`: a module docstring with usage, and a .bat you can double-click or drop a PDF onto.
 
@@ -105,13 +113,20 @@ Merge flagged words on the same line into one area. The JSON looks like this (co
 
 ---
 
-## Step 2: A clear message for scanned PDFs
+## Step 2: Read scans in the app
 
 When `pattern.noText` is true:
-- Show a short, dismissible notice in the viewer: "This is a scanned pattern, so its numbers can't be highlighted yet. Run **tools\ocr-pattern.bat** on your PC, then attach the new PDF."
-- Change the size dialog text (`openSizeDialog`) to say the same, briefly.
+- Show a short notice in the viewer: "This is a scanned pattern, so its numbers can't be highlighted yet." with a **Read this scan** button. Don't mention the PC tool here; it can go in the README for people who want it.
+- Change the size dialog text (`openSizeDialog`) to say the same, briefly, with the same button.
+- **Read this scan** runs Tesseract.js on each page (render with pdf.js at about 300 DPI to a canvas, then recognize). **iPhone and iPad canvas limit:** `MAX_CANVAS_PIXELS` in `pattern.js` is 5 million pixels on iOS, and a Letter page at 300 DPI is about 8.4 million. On iOS, render at a lower DPI (about 230) or in strips, and check what that does to the confidence scores. Show progress ("Reading page 3 of 12…"), let the user leave and come back, and keep the app usable meanwhile (run it in a worker).
+- Save what it read with the pattern, in the same shape as the PC tool's JSON (`source: "ocr"`, `avg_conf`, `all_words`, `unsure`), and use the same flagging rules. Port them from `tools/ocr_pattern.py` into a DOM-free file (like `sizes.js`) so they get unit tests. No regex lookbehind there.
+- Make `pageText()` use the saved words for OCR'd pages, in reading order, so size lists, highlighting, and gauge work as they do for text PDFs.
+- **Decided with the user (2026-12-02):**
+  - **Where the reading lives:** in IndexedDB, next to the PDF (`pattern.js`, `PATTERN_DB`), **not** in the project object. The project object lives in localStorage (about 5 MB for everything) and `MAX_PROJECT_CHARS` (500 KB) rejects a project file whose project data is bigger, and a reading is about 150 KB for a 12-page pattern. Keep only a small summary on the project (`pattern.ocr`: tool, engine, average confidence, unsure areas). The app has no 20 MB limit: the only file limit is `MAX_FILE_BYTES` (60 MB) for project files, and a reading adds little next to the PDF.
+  - **Backups and "send to device" include the reading,** carried next to the PDF in the bundle (like `bundle.pdf`), so the other device doesn't have to read the scan again. Validate it on import like any other file data (types, 0–1 coordinates, sizes). The user will test this on their devices: add it to `docs/device-checks.md` when built.
+  - **Download:** Tesseract.js plus English data, downloaded once and cached for offline use, is fine. Flag it for refinement later (see "Later").
 
-**Tests:** extend `06-sizes` or add `09-scanned` using `fixtures/scanned.pdf`.
+**Tests:** extend `06-sizes` or add a new browser test using `fixtures/scanned.pdf`. Tesseract.js may be too slow for the test runner: test the flagging rules as unit tests, and test the notice, progress, and saving with a stubbed recognizer.
 
 ---
 
@@ -182,3 +197,24 @@ When an **OCR'd** pattern is attached (or re-analyzed and found to be OCR'd for 
 - Update `README.md`: a "Scanned patterns" section covering the PC tool, the flags, and the check screen. Update `tests/README.md` with any new test files.
 - Run `node tests/run.mjs` (and the Python tests). All must pass.
 - Tell the user what was done, how to use `tools\ocr-pattern.bat`, and the known limits, then ask whether to commit.
+
+---
+
+## Later: accept or reject by confidence
+
+The user wants every word's confidence kept (done in step 1, and in step 2 for the app) so that later:
+- the average confidence of a pattern, a page, or a size list can be shown
+- changes (automatic fixes from step 4, or OCR'd numbers) can be accepted or rejected based on their confidence, for example auto-accepting very sure numbers and asking about unsure ones in the check screen
+
+Work out the details with the user when steps 1–5 are done.
+
+## Later: refine the in-app OCR download
+
+The user is fine with Tesseract.js and its English data being downloaded once and kept offline, but wants it looked at again later. Ideas: download it only when the first scanned pattern is read (not with the app), offer "fast" vs "best" English data, and check how much space it takes on the iPad.
+
+## Next session (left off 2026-12-02)
+
+- Step 1 is done but not committed (branch `ocr`). All 347 tests pass.
+- Start Step 2 in small pieces: (1) vendor Tesseract.js in `lib/` and cache it in `sw.js`, (2) port the flagging rules to a DOM-free JS file with unit tests, (3) the scanned-pattern notice and **Read this scan** button, (4) run the reading with progress and save it in IndexedDB, (5) use it for highlighting, and (6) carry it in backups and send-to-device.
+- iPad: render pages at about 230 DPI or in strips to stay under `MAX_CANVAS_PIXELS`, and compare the confidence scores.
+- Cozy Autumn Socks (too big for Claude's PDF reader in the audit): split it into page ranges with pikepdf, or render each page to a smaller PNG with Ghostscript, then read the pieces. Copy it into this worktree's `Patterns/` first; never commit it.

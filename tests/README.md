@@ -19,8 +19,9 @@ so nothing else needs to be running.
 
 | Path | What it is |
 | --- | --- |
-| `run.mjs` | The runner: unit tests first, then each browser test in a fresh, empty browser profile |
+| `run.mjs` | The runner: unit tests first, then the Python tool tests, then each browser test in a fresh, empty browser profile |
 | `unit/*.test.mjs` | Fast Node tests (`node:test`) for code with no DOM, such as `sizes.js` |
+| `../tools/test_*.py` | Python `unittest` tests for the PC tools, such as the OCR tool's flagging rules. Run only if Python 3.10+ is installed (otherwise skipped with a note). They need no Tesseract or Ghostscript |
 | `browser/*.test.js` | Tests that drive the real app in a headless browser, in name order |
 | `browser/_helpers.js` | Helpers loaded before every browser test |
 | `fixtures/` | Small made-up pattern PDFs. Rebuild them with `node tests/fixtures/make-fixtures.mjs` |
