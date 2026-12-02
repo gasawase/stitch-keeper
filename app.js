@@ -237,6 +237,10 @@ let toastTimer, toastId = 0;
 // Longer messages stay up longer, so there's time to read them.
 function toast(message, { action, run, busy } = {}) {
   const t = $('#toast');
+  // An open dialog sits above everything else on the page, so a message shown while one is open
+  // goes inside it, or it would be hidden behind it.
+  const host = [...document.querySelectorAll('dialog[open]')].pop() || document.body;
+  if (t.parentNode !== host) host.append(t);
   t.textContent = message;
   if (action) {
     t.append(' ', el('button', { type: 'button', class: 'toast-action', text: action, onclick: () => { t.classList.remove('show'); run(); } }));
@@ -249,6 +253,12 @@ function toast(message, { action, run, busy } = {}) {
   }
   return ++toastId;
 }
+
+// When a dialog closes with a message inside it, move the message back to the page so it stays readable.
+document.addEventListener('close', (e) => {
+  const t = $('#toast');
+  if (e.target.contains(t)) document.body.append(t);
+}, true);
 
 // Hides the toast, if it's still the one with this id (a newer message stays).
 function hideToast(id) {

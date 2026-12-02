@@ -63,16 +63,69 @@ ok(current().bar.y > y1, 'bar dragged down');
 q('#pattern-undo').click(); await wait(50);
 ok(Math.abs(current().bar.y - y1) < 1e-9, 'undo after a drag');
 
+// The bar can be dragged off the first page (often the cover) onto the next one
+{
+  current().bar.page = 0; current().bar.y = 0.5; placeBar(false);
+  const saved = JSON.stringify(current().bar);
+  q('.bar').scrollIntoView({ block: 'start' }); await wait(200);
+  const r0 = q('.bar').getBoundingClientRect();
+  const p2 = qa('.page')[1].getBoundingClientRect();
+  const x = r0.left + 20, target = Math.min(p2.top + 30, innerHeight - 100);
+  ok(target > qa('.page')[0].getBoundingClientRect().bottom, 'page 2 is on screen to drag onto');
+  q('.bar').dispatchEvent(pointer('pointerdown', x, r0.top + 3));
+  q('.bar').dispatchEvent(pointer('pointermove', x, (r0.top + target) / 2));
+  q('.bar').dispatchEvent(pointer('pointermove', x, target));
+  eq(q('.bar').parentNode.dataset.index, '1', 'while dragging, the bar moves onto page 2');
+  window.dispatchEvent(pointer('pointerup', x, target)); await wait(50);
+  eq(current().bar.page, 1, 'dropped on page 2');
+  const pr = qa('.page')[1].getBoundingClientRect();
+  ok(Math.abs(current().bar.y - (target - 3 - pr.top) / pr.height) < 0.01, 'at the spot where the finger let go');
+  q('#pattern-undo').click(); await wait(50);
+  eq(JSON.stringify(current().bar), saved, 'undo puts it back on page 1');
+  ok(!barDrag, 'the drag is over');
+}
+
+// Holding the bar near the bottom of the screen scrolls the pages
+{
+  q('.bar').scrollIntoView({ block: 'center' }); await wait(200);
+  const r0 = q('.bar').getBoundingClientRect(), box = q('#pages').getBoundingClientRect();
+  const top0 = q('#pages').scrollTop;
+  q('.bar').dispatchEvent(pointer('pointerdown', r0.left + 20, r0.top + 3));
+  q('.bar').dispatchEvent(pointer('pointermove', r0.left + 20, box.bottom - 5));
+  await wait(400);
+  ok(q('#pages').scrollTop > top0, 'the pages scroll while the bar is held at the bottom edge');
+  window.dispatchEvent(pointer('pointerup', r0.left + 20, box.bottom - 5)); await wait(50);
+  const s = q('#pages').scrollTop; await wait(200);
+  eq(q('#pages').scrollTop, s, 'scrolling stops when the finger lifts');
+  q('#pattern-undo').click(); await wait(50);
+}
+
 // Zoom: buttons and pinch
 q('#zoom-in').click(); await wait(500);
 eq(current().zoom, 1.25, 'zoom in button');
 q('#zoom-out').click(); await wait(500);
 eq(current().zoom, 1, 'zoom out button');
-page.dispatchEvent(pointer('pointerdown', 100, 300, 1)); page.dispatchEvent(pointer('pointerdown', 200, 300, 2));
-page.dispatchEvent(pointer('pointermove', 50, 300, 1)); page.dispatchEvent(pointer('pointermove', 250, 300, 2)); await wait(30);
-ok(/scale/.test(q('#pages').style.transform), 'pinching shows a preview');
-page.dispatchEvent(pointer('pointerup', 50, 300, 1)); page.dispatchEvent(pointer('pointerup', 250, 300, 2)); await wait(500);
-ok(Math.abs(current().zoom - 2) < 0.01 && !q('#pages').style.transform, 'pinch zoomed to 200%');
+{
+  // Pinch on page 2, so the gaps between pages are part of it too
+  qa('.page')[1].scrollIntoView({ block: 'start' }); await wait(300);
+  const page2 = qa('.page')[1], my = 300;
+  const spot = pagePoint(150, my); // the spot between the fingers
+  eq(spot.wrap, page2, 'the fingers are on page 2');
+  page2.dispatchEvent(pointer('pointerdown', 100, my, 1)); page2.dispatchEvent(pointer('pointerdown', 200, my, 2));
+  page2.dispatchEvent(pointer('pointermove', 75, my, 1)); page2.dispatchEvent(pointer('pointermove', 225, my, 2)); await wait(30);
+  page2.dispatchEvent(pointer('pointermove', 50, my, 1)); page2.dispatchEvent(pointer('pointermove', 250, my, 2)); await wait(30);
+  ok(/scale\(2\)/.test(page2.style.transform) && !q('#pages').style.transform, 'pinching shows a preview of the pages');
+  {
+    const r = page2.getBoundingClientRect();
+    const x = r.left + spot.fx * r.width, y = r.top + spot.fy * r.height;
+    ok(Math.abs(x - 150) < 2 && Math.abs(y - my) < 2, `while pinching, the spot stays between the fingers (at ${Math.round(x)}, ${Math.round(y)})`);
+  }
+  page2.dispatchEvent(pointer('pointerup', 50, my, 1)); page2.dispatchEvent(pointer('pointerup', 250, my, 2)); await wait(500);
+  ok(Math.abs(current().zoom - 2) < 0.01 && !page2.style.transform, 'pinch zoomed to 200%');
+  const r = page2.getBoundingClientRect();
+  const x = r.left + spot.fx * r.width, y = r.top + spot.fy * r.height;
+  ok(Math.abs(x - 150) < 3 && Math.abs(y - my) < 3, `after zooming, the same spot is still under the fingers (at ${Math.round(x)}, ${Math.round(y)})`);
+}
 
 // Settings: keep screen on is shared with the project screen
 q('#wake-toggle-viewer').click();

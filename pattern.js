@@ -265,6 +265,12 @@ async function renderPage(pg) {
   old.replaceWith(canvas);
   pg.canvas = canvas;
   freeCanvas(old);
+  // Drawing the page loads its fonts. The first time, place the size marks again, measured in them.
+  if (!pg.marksInOwnFonts) {
+    pg.marksInOwnFonts = true;
+    pg.marksKey = null;
+    applySizeMarks(pg);
+  }
 }
 
 function releasePage(pg) {
@@ -359,39 +365,97 @@ function startBarDrag(e) {
   if (!p || !barEl.parentNode) return;
   e.preventDefault();
   e.stopPropagation(); // not a long press or pinch on the page underneath
+  if (barDrag) return; // a second finger while dragging
   barDrag = {
     mode: e.target.closest('.bar-handle') ? 'resize' : 'move',
+    pointerId: e.pointerId,
     startY: e.clientY,
+    clientY: e.clientY,
+    grab: e.clientY - barEl.getBoundingClientRect().top, // where on the bar the finger is
     y: p.bar.y,
     h: p.bar.h,
     height: barEl.parentNode.clientHeight,
     moved: false,
+    scrolling: 0,
   };
-  barEl.setPointerCapture(e.pointerId);
+  capturePointer();
   barEl.classList.add('dragging');
+  // Listened for on the window, not the bar: the bar moves to another page while it's dragged,
+  // and moving it in the page lets go of the pointer capture.
+  window.addEventListener('pointermove', moveBarDrag);
+  window.addEventListener('pointerup', endBarDrag);
+  window.addEventListener('pointercancel', endBarDrag);
+}
+
+function capturePointer() {
+  try { barEl.setPointerCapture(barDrag.pointerId); } catch (err) { /* the finger already lifted */ }
 }
 
 function moveBarDrag(e) {
   const p = current();
-  if (!barDrag || !p) return;
+  if (!barDrag || !p || e.pointerId !== barDrag.pointerId) return;
+  barDrag.clientY = e.clientY;
   if (!barDrag.moved) {
     if (Math.abs(e.clientY - barDrag.startY) < 3) return;
     barDrag.moved = true;
     remember(p); // so Undo can put the bar back
   }
-  const dy = (e.clientY - barDrag.startY) / barDrag.height;
   if (barDrag.mode === 'move') {
-    p.bar.y = clamp(barDrag.y + dy, 0, 1 - p.bar.h);
+    dragBarTo(e.clientY);
+    autoScroll();
   } else {
+    const dy = (e.clientY - barDrag.startY) / barDrag.height;
     p.bar.h = clamp(barDrag.h + dy, MIN_BAR, 1 - p.bar.y);
+    placeBar(false);
   }
-  placeBar(false);
 }
 
-function endBarDrag() {
-  if (!barDrag) return;
+// Puts the bar where the finger is, on whichever page is under it (so it can go past the cover page).
+function dragBarTo(clientY) {
+  const p = current();
+  const top = clientY - barDrag.grab; // where the bar's top edge goes, on screen
+  // The page under the middle of the bar, or the nearest one when it's in the gap between pages.
+  let best = null;
+  for (const pg of viewer.pages) {
+    const r = pg.wrap.getBoundingClientRect();
+    const middle = top + p.bar.h * r.height / 2;
+    const off = middle < r.top ? r.top - middle : middle > r.bottom ? middle - r.bottom : 0;
+    if (!best || off < best.off) best = { off, r, index: Number(pg.wrap.dataset.index) };
+  }
+  if (!best) return;
+  const before = barEl.parentNode;
+  p.bar.page = best.index;
+  p.bar.y = clamp((top - best.r.top) / best.r.height, 0, 1 - p.bar.h);
+  placeBar(false);
+  if (barEl.parentNode !== before) capturePointer();
+}
+
+// While the bar is held near the top or bottom of the screen, scroll the pages so it can go further.
+const EDGE = 56;
+function autoScroll() {
+  if (!barDrag || barDrag.scrolling) return;
+  const step = () => {
+    if (!barDrag) return;
+    const box = pagesEl.getBoundingClientRect();
+    const y = barDrag.clientY;
+    const speed = y > box.bottom - EDGE ? (y - (box.bottom - EDGE)) / 3 : y < box.top + EDGE ? -((box.top + EDGE) - y) / 3 : 0;
+    const before = pagesEl.scrollTop;
+    if (speed) pagesEl.scrollTop += clamp(speed, -20, 20);
+    if (!speed || pagesEl.scrollTop === before) { barDrag.scrolling = 0; return; }
+    dragBarTo(barDrag.clientY);
+    barDrag.scrolling = requestAnimationFrame(step);
+  };
+  barDrag.scrolling = requestAnimationFrame(step);
+}
+
+function endBarDrag(e) {
+  if (!barDrag || (e && e.pointerId !== barDrag.pointerId)) return;
   const moved = barDrag.moved;
+  cancelAnimationFrame(barDrag.scrolling);
   barDrag = null;
+  window.removeEventListener('pointermove', moveBarDrag);
+  window.removeEventListener('pointerup', endBarDrag);
+  window.removeEventListener('pointercancel', endBarDrag);
   barEl.classList.remove('dragging');
   if (moved) changed(current());
 }
@@ -411,7 +475,18 @@ function pagesPointerDown(e) {
   if (touches.size === 2) {
     cancelLongPress();
     const [a, b] = [...touches.values()];
-    pinch = { start: distance(a, b), ratio: 1 };
+    const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    pinch = {
+      start: distance(a, b), ratio: 1,
+      mid0: mid, mid,
+      scroll0: { left: pagesEl.scrollLeft, top: pagesEl.scrollTop },
+      // Each page is scaled around the same spot on screen (the point between the fingers when
+      // they went down), so together they zoom like one picture and the spot stays put.
+      origins: viewer.pages.map((pg) => {
+        const r = pg.wrap.getBoundingClientRect();
+        return `${mid.x - r.left}px ${mid.y - r.top}px`;
+      }),
+    };
     return;
   }
   if (touches.size > 2 || (e.pointerType === 'mouse' && e.button !== 0)) return;
@@ -430,9 +505,15 @@ function pagesPointerMove(e) {
     const p = current();
     const zoom = (p && p.zoom) || 1;
     pinch.ratio = clamp(distance(a, b) / pinch.start, 0.5 / zoom, 4 / zoom);
-    const rect = pagesEl.getBoundingClientRect();
-    pagesEl.style.transformOrigin = `${(a.x + b.x) / 2 - rect.left}px ${(a.y + b.y) / 2 - rect.top}px`;
-    pagesEl.style.transform = `scale(${pinch.ratio})`; // quick preview; redrawn sharply when fingers lift
+    pinch.mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    // Quick preview, redrawn sharply when the fingers lift. The pages follow the fingers if they
+    // slide, and make up for any scrolling, so the spot between them stays under them.
+    const tx = pinch.mid.x - pinch.mid0.x + (pagesEl.scrollLeft - pinch.scroll0.left);
+    const ty = pinch.mid.y - pinch.mid0.y + (pagesEl.scrollTop - pinch.scroll0.top);
+    viewer.pages.forEach((pg, i) => {
+      pg.wrap.style.transformOrigin = pinch.origins[i];
+      pg.wrap.style.transform = `translate(${tx}px, ${ty}px) scale(${pinch.ratio})`;
+    });
   }
 }
 
@@ -440,11 +521,33 @@ function pagesPointerUp(e) {
   touches.delete(e.pointerId);
   cancelLongPress();
   if (pinch && touches.size < 2) {
-    const ratio = pinch.ratio;
+    const { ratio, mid0, mid, scroll0 } = pinch;
     pinch = null;
-    pagesEl.style.transform = '';
-    if (Math.abs(ratio - 1) > 0.05) zoomPattern(ratio);
+    for (const pg of viewer.pages) { pg.wrap.style.transform = ''; pg.wrap.style.transformOrigin = ''; }
+    if (Math.abs(ratio - 1) > 0.05) {
+      // the spot that was under the fingers at the start (moved if the pages scrolled since)
+      const at = pagePoint(mid0.x - (pagesEl.scrollLeft - scroll0.left), mid0.y - (pagesEl.scrollTop - scroll0.top));
+      zoomPattern(ratio, at, mid);
+    }
   }
+}
+
+// Which page is at this spot on screen (or the nearest one), and where on it, as fractions of its size.
+function pagePoint(x, y) {
+  let best = null;
+  for (const pg of viewer.pages) {
+    const r = pg.wrap.getBoundingClientRect();
+    const off = y < r.top ? r.top - y : y > r.bottom ? y - r.bottom : 0;
+    if (!best || off < best.off) {
+      best = { off, wrap: pg.wrap, fx: (x - r.left) / r.width, fy: clamp((y - r.top) / r.height, 0, 1) };
+    }
+  }
+  return best;
+}
+
+// Two fingers on the pages zoom them; don't let the browser scroll the pages with them at the same time.
+function stopTwoFingerScroll(e) {
+  if (e.touches.length > 1 && pinch) e.preventDefault();
 }
 
 function moveBarTo(wrap, clientY) {
@@ -460,13 +563,22 @@ function moveBarTo(wrap, clientY) {
   toast('Bar moved. Tap ↶ to undo.');
 }
 
-function zoomPattern(factor) {
+// After a pinch: `focus` is the spot on a page that was between the fingers (from pagePoint), and
+// `to` is where the fingers ended up on screen. That spot is kept under them, instead of jumping to the bar.
+function zoomPattern(factor, focus, to) {
   const p = current();
   if (!p) return;
   p.zoom = clamp((p.zoom || 1) * factor, 0.5, 4);
   save();
   layoutPages();
-  placeBar(true);
+  if (focus && focus.wrap.isConnected) {
+    const r = focus.wrap.getBoundingClientRect();
+    pagesEl.scrollLeft += r.left + focus.fx * r.width - to.x;
+    pagesEl.scrollTop += r.top + focus.fy * r.height - to.y;
+    placeBar(false);
+  } else {
+    placeBar(true);
+  }
   toast(`Zoom ${Math.round(p.zoom * 100)}%`);
 }
 
@@ -547,15 +659,13 @@ function initPatternViewer() {
   barEl = el('div', { class: 'bar' }, [
     el('div', { class: 'bar-handle', title: 'Drag to fit one row' }, [el('span', { class: 'grip' })]),
   ]);
-  barEl.addEventListener('pointerdown', startBarDrag);
-  barEl.addEventListener('pointermove', moveBarDrag);
-  barEl.addEventListener('pointerup', endBarDrag);
-  barEl.addEventListener('pointercancel', endBarDrag);
+  barEl.addEventListener('pointerdown', startBarDrag); // the move and up listeners are added while dragging
 
   pagesEl.addEventListener('pointerdown', pagesPointerDown);
   pagesEl.addEventListener('pointermove', pagesPointerMove);
   pagesEl.addEventListener('pointerup', pagesPointerUp);
   pagesEl.addEventListener('pointercancel', pagesPointerUp);
+  pagesEl.addEventListener('touchmove', stopTwoFingerScroll, { passive: false });
   pagesEl.addEventListener('scroll', cancelLongPress, { passive: true });
   pagesEl.addEventListener('contextmenu', (e) => e.preventDefault()); // long press shouldn't open a menu
 
@@ -684,6 +794,39 @@ async function analyzePattern(doc) {
 
 // Boxes (as % of the page) covering characters a..b of the page text.
 // pad: how far past the text the box reaches, in font sizes; a number, or [left, right].
+// The PDF's own fonts, once pdf.js has loaded them to draw a page (by the names the page text uses).
+const pdfFonts = new Set();
+function refreshPdfFonts() {
+  if (!document.fonts) return;
+  for (const f of document.fonts) if (f.status === 'loaded') pdfFonts.add(f.family.replace(/^["']|["']$/g, ''));
+}
+
+// Measure text in the pattern's own font when it's loaded, so boxes land on the right letters.
+// A stand-in font has different letter widths, and on a long line (as on Android, which has no
+// Helvetica or Arial) the boxes drift onto the letters next to them, like the K in "K21 (21) 23".
+function measureFontFor(item) {
+  const own = item.fontName && pdfFonts.has(item.fontName) ? `"${item.fontName}", ` : '';
+  return `${own}Helvetica, Arial, sans-serif`;
+}
+
+// How far into a text item character k starts, in PDF units.
+// The item's true width is known; measuring gives each letter's share of it. Justified text is wider
+// than its letters because the PDF stretches the spaces, so when the letters are measured in the
+// pattern's own font (exact widths), the extra goes into the spaces. Spreading it over every letter
+// instead put the boxes a little to the left by mid-line, onto the K of "K21 (21) 23".
+// With a stand-in font the letter widths aren't exact, so the difference is spread over everything.
+function textX(it, size, k) {
+  measureCtx.font = `${size}px ${measureFontFor(it)}`;
+  const natural = measureCtx.measureText(it.str).width || 1;
+  const before = measureCtx.measureText(it.str.slice(0, k)).width;
+  const spaces = it.str.split(' ').length - 1;
+  const extra = it.width - natural;
+  if (pdfFonts.has(it.fontName) && spaces && extra > 0 && extra / natural < 0.25) {
+    return before + extra * (it.str.slice(0, k).split(' ').length - 1) / spaces;
+  }
+  return before * (it.width / natural);
+}
+
 function rangeRects(a, b, text, vp, pad = 0.15) {
   const [padL, padR] = Array.isArray(pad) ? pad : [pad, pad];
   const spans = [];
@@ -698,10 +841,7 @@ function rangeRects(a, b, text, vp, pad = 0.15) {
     const it = text.items[item];
     const [, , c, d, e, f] = it.transform;
     const size = Math.hypot(c, d) || 10;
-    measureCtx.font = `${size}px Helvetica, Arial, sans-serif`;
-    const scale = it.width / (measureCtx.measureText(it.str).width || 1);
-    const x0 = e + measureCtx.measureText(it.str.slice(0, start)).width * scale;
-    const x1 = e + measureCtx.measureText(it.str.slice(0, end)).width * scale;
+    const [x0, x1] = [start, end].map((k) => e + textX(it, size, k));
     const [ax, ay] = vp.convertToViewportPoint(x0 - size * padL, f - size * 0.28);
     const [bx, by] = vp.convertToViewportPoint(x1 + size * padR, f + size * 0.92);
     return {
@@ -746,6 +886,7 @@ async function applySizeMarks(pg) {
   const key = on ? `${p.size.count}:${p.size.index}:${p.size.highlight !== false}:${others}` : '';
   if (pg.marksKey === key || !pg.page) return;
   pg.marksKey = key;
+  refreshPdfFonts();
   if (!pg.markLayer) {
     pg.markLayer = el('div', { class: 'mark-layer', 'aria-hidden': 'true' });
     pg.wrap.append(pg.markLayer);
@@ -774,8 +915,11 @@ async function applySizeMarks(pg) {
   if (others !== 'show') {
     for (const hit of hits) {
       if (!hit.list || (hit.kind !== 'mine' && !(hit.kind === 'skip' && hit.text))) continue;
-      // a little extra on the outer edges, none on the side next to your number
-      for (const [a, b, pad] of [[hit.list.start, hit.start, [0.12, 0]], [hit.end, otherEnd(hit.list, text.str), [0, 0.12]]]) {
+      // A little extra on the outer edges, none on the side next to your number, and none next to a
+      // letter stuck to the list (the K of "K21 (21) 23"), so the letter isn't faded too.
+      const end = otherEnd(hit.list, text.str);
+      const outer = (ch) => (ch && /[A-Za-z]/.test(ch) ? 0 : 0.12);
+      for (const [a, b, pad] of [[hit.list.start, hit.start, [outer(text.str[hit.list.start - 1]), 0]], [hit.end, end, [0, outer(text.str[end])]]]) {
         for (const r of rangeRects(a, b, text, vp, pad)) marks.push(box(`size-other ${others}`, r));
       }
     }

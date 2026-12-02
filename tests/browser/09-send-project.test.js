@@ -196,6 +196,32 @@ await pickFile('#project-file-input', 'new.json', JSON.stringify({ ...doc, versi
 ok(/newer version/.test(text('#toast')), 'a file from a newer version is refused');
 eq(JSON.stringify(state.projects), before, 'refused files change nothing');
 
+// The message isn't hidden behind the ⋯ menu, which stays open when a file is refused
+q('#menu-btn').click();
+await wait(50);
+await pickFile('#project-file-input', 'pattern.pdf', '%PDF-1.4 not a project');
+ok(q('#menu-dialog').open, 'the menu is still open');
+ok(q('#menu-dialog').contains(q('#toast')), 'the message is shown inside the open menu');
+{
+  const r = q('#toast').getBoundingClientRect();
+  const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+  ok(hit && q('#toast').contains(hit), 'the message is on top, where it can be seen');
+}
+q('#menu-dialog').close();
+await wait(30); // the close event comes just after
+ok(q('#toast').parentNode === document.body, 'closing the menu moves the message back to the page');
+
+// A long message is a wide, rounded box with centered text, not a squeezed circle
+toast('Saved as “1st Sweater - Stitch Keeper.json” (look in Downloads). On the other device: ⋯ → Add a project from a file.');
+{
+  const r = q('#toast').getBoundingClientRect();
+  ok(r.width > innerWidth * 0.8, `the long message uses most of the screen width (${Math.round(r.width)} of ${innerWidth})`);
+  ok(Math.abs(r.left + r.width / 2 - innerWidth / 2) < 2, 'it is centered');
+  eq(getComputedStyle(q('#toast')).textAlign, 'center', 'its text is centered');
+}
+toast('Done');
+ok(q('#toast').getBoundingClientRect().width < innerWidth / 2, 'a short message stays small');
+
 // A project file picked in "Restore from backup…" is added, not restored over everything
 const other = makeBundle({ id: 'other1', name: 'Socks' }, null, SCHEMA_VERSION);
 await pickFile('#import-input', 'socks.json', JSON.stringify(other));
