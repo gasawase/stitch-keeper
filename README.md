@@ -32,6 +32,7 @@ A knitting companion web app for phone and tablet: a row counter and a pattern v
 
 **Data**
 - Everything stays on the device. Backup and restore use a file from the ⋯ menu. Pattern PDFs aren't included in backups.
+- "Erase all data…" at the bottom of the ⋯ menu wipes every project, pattern PDF, and setting on the device, after an "are you sure?" step.
 - **Send a project to another device**, PDF and all: set a pattern up on the PC (size, sections, counters, bar), then the send button (top right of the project) saves one file
   (`<name> - Stitch Keeper.json`). Get it to the phone with Quick Share, Google Drive, email, or a cable, and open it there with ⋯ → *Add a project from a file*.
   If the phone already has the project, it shows both copies side by side ("Row 42 · last changed today" and "Row 12 · sent Nov 28"), warns if you've counted

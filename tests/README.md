@@ -40,6 +40,7 @@ so nothing else needs to be running.
 | `08-ipad-layout` | The iPad layout at 1024×1366 |
 | `09-send-project` | Sending a project with its PDF as a file, adding it on another device, the replace question (Replace, Keep both, Cancel, Undo), a failed save, the Share fallback, crafted and oversized files, refusing wrong files |
 | `10-security` | The Content-Security-Policy and safe PDF opening |
+| `11-erase-data` | Erase all data: the "are you sure?" dialog, Cancel, and wiping projects, PDFs, and settings |
 
 ## Writing a browser test
 
