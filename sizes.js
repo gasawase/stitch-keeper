@@ -11,7 +11,10 @@
  *   64 (72, 80, 88)            first size, then the rest in brackets
  *   58[64:74:84:94]            first size, then the rest in square brackets
  *   – (–) – (6) 8              a dash means "not in this size"
- * plus "Sizes XS, S, M only:" sections that apply to just some sizes.
+ *   76 (80) 84 (88), 92 (96)   grouped with commas (6 or more sizes)
+ *   42 (48, 50) [52, 54]       one list in several bracket groups: (…) […] {…}
+ * plus "Sizes XS, S, M only:" sections that apply to just some sizes, and "skip rnd size XS, S"
+ * chart notes. Size names can be letters (XS…6XL, SM, ML), pairs (S/M), A–O, numbers, or ages.
  */
 
 const FRACTIONS = '½¼¾⅓⅔⅛⅜⅝⅞';
@@ -24,8 +27,20 @@ const NUM_TOKEN_NO_COMMA = `(?:\\d+(?:\\.\\d+)?(?:\\s?[${FRACTIONS}])?|[${FRACTI
 // Text that can't come right before a list (so "1234" isn't read as a list starting at "34").
 const LIST_START = `(?:^|[^\\d.,${FRACTIONS}])`;
 const QUOTE = '["”″]?';
-const LETTER_SIZES = ['XXS', 'XS', 'S', 'M', 'L', 'XL', '2XL', '3XL', '4XL', '5XL', '6XL'];
-const MAX_SIZES = 15;
+const LETTER_SIZES = ['XXS', 'XS', 'S', 'M', 'L', 'XL', 'XXL', '2XL', 'XXXL', '3XL', '4XL', '5XL', '6XL'];
+// One bracket group of a size list, with two or more entries: "(48, 48, 50)", "[52, 54, 54]",
+// "{3, 3, 3}", "(-, -, -, -)". (A single "(8)" is the "a (b) c (d)" style instead.)
+const GROUP = `[([{]\\s*${NUM_TOKEN_NO_COMMA}(?:\\s*[,;]\\s*${NUM_TOKEN_NO_COMMA})+\\s*${QUOTE}\\s*[)\\]}]${QUOTE}`;
+// One list printed in several bracket groups: "42 (48, 48, 50) [52, 54, 54]",
+// "1 (2, 3, 4) (5, 6, 7, 8)", "2 (2, 2, 2) {3, 3, 3} [3, 3, 3]", "94, 108 (120, 134){188, 194}".
+// (Not straight after a dash: in "Work rounds 1-4, 7 (8, 9, 10) (-, -, -, -)" the 4 isn't an entry.)
+const GROUPED = new RegExp(`(?:^|[^\\d.,${FRACTIONS}${DASHES}])(${NUM_TOKEN_NO_COMMA}(?:\\s*,\\s*${NUM_TOKEN_NO_COMMA})*${QUOTE}(?:\\s*,?\\s*${GROUP}){2,})`, 'gd');
+// Right after a list's last number: "2: (k1, m1l…" or "13. k8": that number is the next step's,
+// and "k10 (10)" before it is a stitch count, not a size list.
+const STEP_AFTER = /^\s*(?::|\.\s*[a-z(*])/;
+// Right after a list: another bracket group of numbers, so the list goes on.
+const CONTINUES = new RegExp(`^\\s*${QUOTE}\\s*,?\\s*${GROUP}`);
+const MAX_SIZES = 20;
 
 const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const isDash = (s) => s.length === 1 && DASHES.includes(s);
@@ -44,7 +59,7 @@ function sizeValue(text) {
 function labelKind(word) {
   const w = word.replace(/^\(|\)$/g, '');
   if (isDash(w)) return 'dash';
-  if (/^(?:XXS|XS|S|M|L|XL|XXL|XXXL|[1-6]XL?)$/i.test(w)) return 'letter';
+  if (/^(?:XXS|XS|S|SM|M|ML|L|XL|XXL|XXXL|[1-6]XL?)$/i.test(w)) return 'letter';
   if (/^(?:\d{1,2}[-–]\d{1,2}|\d{1,2})\s?(?:y|yrs?|mo|m|months?|years?)$/i.test(w)) return 'age';
   if (/^\d{1,3}(?:[.,]\d)?\s?(?:"|”|″|in|cm)$/i.test(w)) return 'measure';
   if (/^\d{1,3}$/.test(w)) return 'number';
@@ -58,17 +73,34 @@ function labelKind(word) {
  * or when the kind changes ("Size 6) 16"" is a needle size and a length, not a list).
  */
 function readLabels(str, from) {
-  const re = /\s*(?:and\s+|&\s*)?[([]?\s*([^\s()[\],;:/]+)\s*[)\]]?\s*(?:[,;/](?!\d))?/y;
-  re.lastIndex = from;
+  const pairs = readLabelPairs(str, from);
+  if (pairs.length >= 2) return pairs;
+  const re = /\s*(?:and\s+|&\s*)?[([{]?\s*([^\s()[\]{},;:/]+)\s*[)\]}]?\s*(?:[,;/](?!\d))?/y;
   const out = [];
-  let kind = null;
   let m;
+  // Sizes named by letter, "A (B) C (D), E (F)" or "Sizes J and K": capitals A–O, in order.
+  // ("M (L)" goes backwards, so it's read as letter sizes below.)
+  re.lastIndex = from;
   while (out.length < MAX_SIZES && (m = re.exec(str))) {
     const word = m[1].replace(/\.$/, '');
+    if (!/^[A-O]$/.test(word) || (out.length && word <= out[out.length - 1].label)) break;
+    const start = m.index + m[0].indexOf(word, m[0].search(/\S/));
+    out.push({ label: word, start, end: start + 1 });
+  }
+  if (out.length >= 2) return out;
+  out.length = 0;
+  // Ages may have a space before the unit: "0-6 mo (6-12 mo, 1-2 yrs, …"
+  const words = /\s*(?:and\s+|&\s*)?[([{]?\s*([^\s()[\]{},;:/]+(?:\s(?:mo|mos|months?|yrs?|years?)\b)?)\s*[)\]}]?\s*(?:[,;/](?!\d))?/y;
+  words.lastIndex = from;
+  let kind = null;
+  while (out.length < MAX_SIZES && (m = words.exec(str))) {
+    const word = m[1].replace(/\.$/, '');
+    // "… 8-10 yrs, Adult XS, S, …": children's sizes, then adults'
+    if (kind && /^(?:adults?|child(?:ren)?|kids?)$/i.test(word)) continue;
     const k = labelKind(word);
     if (!k) break;
     if (k !== 'dash') {
-      if (kind && k !== kind) break;
+      if (kind && k !== kind && !(kind === 'age' && k === 'letter')) break;
       kind = k;
     }
     const start = m.index + m[0].indexOf(word, m[0].search(/\S/));
@@ -80,12 +112,31 @@ function readLabels(str, from) {
   return out;
 }
 
+// Paired size names, "S/M (L/1X, 2X/3X)": one size each, not two. Only when every name is a
+// pair of letter sizes; "S/M/L" (a third name after a second slash) is three sizes, read above.
+function readLabelPairs(str, from) {
+  const re = /\s*(?:and\s+|&\s*)?[([{]?\s*([A-Za-z0-9]+)\/([A-Za-z0-9]+)(?![/\w])\s*[)\]}]?\s*(?:[,;](?!\d))?/y;
+  re.lastIndex = from;
+  const out = [];
+  let m;
+  while (out.length < MAX_SIZES && (m = re.exec(str))) {
+    if (labelKind(m[1]) !== 'letter' || labelKind(m[2]) !== 'letter') break;
+    const word = `${m[1]}/${m[2]}`;
+    const start = m.index + m[0].indexOf(word);
+    out.push({ label: word, start, end: start + word.length });
+  }
+  return out;
+}
+
 // Every "Sizes …" / "Size: …" heading in a page's text, with the names that follow it.
 function sizeHeadings(str) {
   const found = [];
-  for (const m of str.matchAll(/\bsizes?\b\s*[-–:]?\s*/gi)) {
+  for (const m of str.matchAll(/\b(?:sizes?|sizing)\b\s*[-–:]?\s*/gi)) {
     const labels = readLabels(str, m.index + m[0].length);
-    if (labels.length >= 2) found.push({ start: m.index, labels });
+    if (labels.length < 2) continue;
+    // "skip rnd size XS, S" (a chart note): the sizes named leave this round out
+    const skip = /\b(?:skip|omit|leave\s+out)\b[^.:;\d]{0,16}$/i.test(str.slice(Math.max(0, m.index - 30), m.index));
+    found.push(skip ? { start: m.index, labels, skip: true } : { start: m.index, labels });
   }
   return found;
 }
@@ -101,7 +152,7 @@ function detectSizeInfo(pages) {
   pages.slice(0, 4).forEach((str) => {
     for (const h of sizeHeadings(str)) {
       const names = h.labels.map((l) => l.label);
-      if (names.some(isDash)) continue;
+      if (h.skip || names.some(isDash)) continue;
       if (!best || names.length > best.length) best = names;
     }
   });
@@ -116,11 +167,29 @@ function detectSizeInfo(pages) {
   return { labels: names.length === count ? names : null, count };
 }
 
+// Lists printed in several bracket groups (see GROUPED), each as { start, end, entries }.
+function groupedLists(str, from = 0, to = str.length) {
+  const out = [];
+  const tokenRe = new RegExp(NUM_TOKEN_NO_COMMA, 'g');
+  for (const m of str.slice(0, to).matchAll(GROUPED)) {
+    const [a, b] = m.indices[1];
+    if (a < from) continue;
+    const entries = [...m[1].matchAll(tokenRe)].map((t) => ({ start: a + t.index, end: a + t.index + t[0].length, text: t[0] }));
+    out.push({ start: a, end: b, entries });
+  }
+  return out;
+}
+
 // The most frequent number of entries in the pattern's size lists (at least 3 such lists).
 function mostCommonListLength(pages) {
-  const all = pages.join(' ');
+  let all = pages.join(' ');
   const tally = new Map();
   const add = (n) => { if (n >= 2 && n <= MAX_SIZES) tally.set(n, (tally.get(n) || 0) + 1); };
+  // 42 (48, 48, 50) [52, 54, 54] — counted whole, then blanked so its groups aren't counted again
+  for (const g of groupedLists(all)) {
+    add(g.entries.length);
+    all = all.slice(0, g.start) + ' '.repeat(g.end - g.start) + all.slice(g.end);
+  }
   // 58[64:74:84]  or  64 (72, 80, 88)
   for (const m of all.matchAll(new RegExp(`\\d${QUOTE}\\s*[[(]\\s*(${NUM_TOKEN_NO_COMMA}(?:\\s*[:,;/]\\s*${NUM_TOKEN_NO_COMMA})+)\\s*${QUOTE}[\\])]`, 'g'))) {
     add(m[1].split(/[:,;/]/).length + 1);
@@ -129,7 +198,8 @@ function mostCommonListLength(pages) {
   const runRe = new RegExp(`${LIST_START}(${NUM_TOKEN}(?:\\s*${QUOTE}\\s*\\(\\s*${NUM_TOKEN}\\s*${QUOTE}\\s*\\)\\s*${QUOTE}\\s*(?:${NUM_TOKEN}(?![\\d${FRACTIONS}]))?)+)`, 'g');
   for (const m of all.matchAll(runRe)) {
     const n = (m[1].match(new RegExp(NUM_TOKEN, 'g')) || []).length;
-    if (/\(/.test(m[1])) add(n);
+    const end = m.index + m[0].length;
+    if (/\(/.test(m[1]) && !STEP_AFTER.test(all.slice(end, end + 4))) add(n);
   }
   let bestN = 0, bestCount = 2;
   for (const [n, c] of tally) if (c > bestCount || (c === bestCount && n > bestN)) { bestN = n; bestCount = c; }
@@ -148,12 +218,17 @@ function sizeListRegexes(count) {
   const end = `(?![\\d${FRACTIONS}])`;
   // Not followed by another "(n)" (that would make it the start of a longer list).
   // "[…]" after it is fine: that's usually the metric version, "65¾" [165 cm]".
-  const noMore = `(?!\\s*${QUOTE}\\s*\\(\\s*[\\d${FRACTIONS}${DASHES}])`;
+  // Nor by ", 92 (96)": the next group of a list split with commas.
+  const noMore = `(?!\\s*${QUOTE}\\s*,?\\s*\\(\\s*[\\d${FRACTIONS}${DASHES}]|\\s*${QUOTE}\\s*,\\s*${TN}\\s*${QUOTE}\\s*\\(\\s*[\\d${FRACTIONS}${DASHES}])`;
+  // Patterns with many sizes often split their lists into groups with commas:
+  // "76 (80) 84 (88), 92 (96) 100 (104), …" or "92, (96) 98". Not for a few sizes, where
+  // "Rows 1, 3 (5)" is far more likely to be a sentence.
+  const sep = count >= 6 ? `\\s*${QUOTE}\\s*,?\\s*` : `\\s*${QUOTE}\\s*`;
   const regexes = [];
   // a (b) c (d) e
   const alt = [];
   for (let i = 0; i < count; i++) alt.push(i % 2 ? `\\(\\s*(${T})\\s*${QUOTE}\\s*\\)` : `(${T})${end}`);
-  regexes.push(new RegExp(LIST_START + alt.join(`\\s*${QUOTE}\\s*`) + noMore, 'gd'));
+  regexes.push(new RegExp(LIST_START + alt.join(sep) + noMore, 'gd'));
   if (count >= 3) {
     const rest = Array.from({ length: count - 2 }, () => `\\s*[,;]\\s*(${TN})`).join('');
     // a (b, c, d)
@@ -166,7 +241,7 @@ function sizeListRegexes(count) {
   }
   // loose: each entry may or may not be in brackets (checked further in findSizeLists)
   // (the first entry is never in brackets, so a match can't start halfway through a list)
-  const loose = [`(${T})${end}`, ...Array.from({ length: count - 1 }, () => `(?:\\(\\s*(${T})\\s*${QUOTE}\\s*\\)|(${T})${end})`)].join(`\\s*${QUOTE}\\s*`);
+  const loose = [`(${T})${end}`, ...Array.from({ length: count - 1 }, () => `(?:\\(\\s*(${T})\\s*${QUOTE}\\s*\\)|(${T})${end})`)].join(sep);
   const re = new RegExp(LIST_START + loose + noMore, 'gd');
   re.loose = true;
   regexes.push(re);
@@ -175,11 +250,11 @@ function sizeListRegexes(count) {
 }
 
 const NUMBER_BEFORE = new RegExp(`[\\d${FRACTIONS}]["”″]?\\s+$`);
-const TAIL_OF_LIST =new RegExp(`\\(\\s*[\\d${FRACTIONS}${DASHES}][^()]{0,8}\\)\\s*["”″]?\\s*$`);
+const TAIL_OF_LIST = new RegExp(`\\(\\s*[\\d${FRACTIONS}${DASHES}][^()]{0,8}\\)\\s*["”″]?\\s*,?\\s*$`);
 
 // Every size list of `count` entries in str: [{ start, end, entries: [{ start, end, text }], loose }]
 function findSizeLists(str, count, from = 0, to = str.length) {
-  const lists = [];
+  const lists = groupedLists(str, from, to).filter((g) => g.entries.length === count).map((g) => ({ ...g, loose: false }));
   const part = str.slice(0, to);
   for (const re of sizeListRegexes(count)) {
     re.lastIndex = from;
@@ -193,6 +268,9 @@ function findSizeLists(str, count, from = 0, to = str.length) {
       re.lastIndex = Math.max(re.lastIndex, entries[0].end);
       // Right after "(56) " means this is the tail end of a longer list, not a list of its own.
       if (TAIL_OF_LIST.test(str.slice(Math.max(0, start - 14), start))) continue;
+      // Followed by another group, "(424, 452, 472, 500)": only the first part of a longer list.
+      if (CONTINUES.test(str.slice(listEnd, listEnd + 80))) continue;
+      if (STEP_AFTER.test(str.slice(listEnd, listEnd + 4))) continue;
       if (re.loose) {
         // Needs brackets around at least two entries (one for 2–3 sizes), and no "1-4" ranges,
         // so ordinary numbers in a sentence aren't taken for a list.
@@ -224,7 +302,7 @@ function sectionPositions(names, count, labels) {
 // The size names of the last "Sizes … only" heading on a page, so its section can carry on
 // onto the next page. null if the page has none, or ends with the main size line.
 function lastSectionNames(str, size) {
-  const headings = sizeHeadings(str);
+  const headings = sizeHeadings(str).filter((h) => !h.skip);
   const last = headings[headings.length - 1];
   if (!last) return null;
   const names = last.labels.map((l) => l.label);
@@ -285,6 +363,10 @@ function findSizeHits(str, size) {
     const positions = sectionPositions(h.labels.map((l) => l.label), count, labels);
     if (!positions) return;
     const at = positions.indexOf(index);
+    if (h.skip) { // "skip rnd size XS, S": not yours to work if your size is named; no section
+      if (at >= 0) hits.push({ start: h.start, end: headingEnd(h), kind: 'skip' });
+      return;
+    }
     if (at < 0) hits.push({ start: h.start, end: headingEnd(h), kind: 'skip' });
     else {
       const mine = h.labels.length === count ? h.labels[index] : h.labels.find((l) => l.label.toUpperCase() === myLabel);
@@ -306,11 +388,21 @@ function findSizeHits(str, size) {
   return hits.sort((a, b) => a.start - b.start);
 }
 
+/* ---------- Is there a pattern to read? ---------- */
+
+// False for a scanned PDF (pictures only) and for a web page that was saved blank: just its title
+// and the "Saved from …" line that tools/web_to_pdf.py adds. The shortest real pattern so far has
+// over 1,200 letters; the blank saves have about 130.
+function hasPatternText(pages) {
+  const text = pages.join(' ').replace(/Saved from\s+\S+/gi, '');
+  return text.replace(/\s/g, '').length > 200;
+}
+
 /* ---------- Gauge ("18 sts and 28 rows = 4"", "28 st x 40 rows for 10x10cm") ---------- */
 
 function parseGauge(text) {
   const n = '(\\d+(?:[.,]\\d+)?)';
-  const re = new RegExp(`${n}\\s*(?:sts?|stitches)\\.?\\s*(?:and|x|&|,|by|/)\\s*${n}\\s*(?:rows?|rounds?|rnds?)\\b[^.;]{0,45}?${n}\\s*(?:x\\s*\\d+(?:[.,]\\d+)?\\s*)?("|”|″|in(?:ch(?:es)?)?\\b|cm\\b)`, 'i');
+  const re = new RegExp(`${n}\\s*(?:sts?|stitches)\\.?\\s*(?:and|x|&|,|by|\\/|\\+)\\s*${n}\\s*(?:rows?|rounds?|rnds?)\\b[^.;]{0,45}?${n}\\s*(?:x\\s*\\d+(?:[.,]\\d+)?\\s*)?("|”|″|in(?:ch(?:es)?)?\\b|cm\\b)`, 'i');
   const m = text.match(re);
   if (!m) return null;
   const f = (s) => parseFloat(s.replace(',', '.'));
@@ -342,10 +434,11 @@ function explainNumber(str, hit, hits = []) {
   if (value === null) return { value, quote, suggestions };
   const whole = Number.isInteger(value);
 
-  const timesMatch = after.match(/^\s*(more\s+)?times?\b/i);
+  // "N more times", "N times more", and "another N times" all mean N + 1 repeats in all.
+  const timesMatch = after.match(/^\s*(more\s+)?times?\b(\s+more\b)?/i);
   const rowsMatch = after.match(/^\s*(?:more\s+)?(rows?|rounds?|rnds?)\b/i);
   if (timesMatch && whole) {
-    const more = !!timesMatch[1];
+    const more = !!(timesMatch[1] || timesMatch[2]) || /\banother\s*$/i.test(before);
     const range = before.match(/(rows?|rounds?|rnds?)\s+(\d+)\s*(?:[-–]|to|through)\s*(\d+)\s*,?\s*(?:\w+\s*){0,2}$/i);
     const max = range ? Number(range[3]) - Number(range[2]) + 1 : null;
     const unit = range ? range[1].replace(/s$/i, '').toLowerCase() : 'round';
@@ -374,5 +467,5 @@ function explainNumber(str, hit, hits = []) {
 
 // Lets the test runner (Node) load this file too; in the browser these are plain globals.
 if (typeof module !== 'undefined') {
-  module.exports = { sizeValue, labelKind, readLabels, sizeHeadings, detectSizeInfo, mostCommonListLength, sizeListRegexes, findSizeLists, findSizeHits, sectionPositions, lastSectionNames, parseGauge, explainNumber, escapeRegex };
+  module.exports = { hasPatternText, sizeValue, labelKind, readLabels, sizeHeadings, detectSizeInfo, mostCommonListLength, sizeListRegexes, findSizeLists, findSizeHits, sectionPositions, lastSectionNames, parseGauge, explainNumber, escapeRegex };
 }

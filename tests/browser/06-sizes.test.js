@@ -160,3 +160,21 @@ closePatternDoc();
 openPattern(current().id);
 await waitFor(() => current().pattern.analyzed === ANALYSIS_VERSION, 8000);
 eq(current().pattern.sizeCount, 3, 'an older pattern is re-read when opened');
+
+// Your size (kept by its place in the lists) is checked against what's read now.
+const reread = async (pattern, size) => {
+  Object.assign(current().pattern, { analyzed: 1, ...pattern });
+  current().size = size; save();
+  q('#pattern-back').click(); await wait(200);
+  closePatternDoc();
+  openPattern(current().id);
+  await waitFor(() => current().pattern.analyzed === ANALYSIS_VERSION, 8000);
+};
+// A different number of sizes (Nova was read as 4, now 12): choose your size again
+await reread({ sizeCount: 4, sizes: null }, { count: 4, index: 1, highlight: true, others: 'show' });
+ok(current().size === null && /has 3 sizes, so choose your size again/.test(text('#toast')), 're-read with a different number of sizes: you choose your size again, and are told why');
+// The same number, new names (Folklore's "M" is really "L/1X"): your place is kept, and you're told its name
+await reread({ sizes: ['S', 'M', 'L'] }, { count: 3, index: 1, highlight: true, others: 'show' });
+ok(current().size && current().size.index === 1 && /size names were updated: you're on 2\./.test(text('#toast')), 're-read with new size names: your size is kept, and its new name is shown');
+// Reading fails halfway (the pattern was closed while it was read): nothing is saved as "no text"
+eq(await analyzePattern({ numPages: 3, getPage: () => Promise.reject(new Error('closed')) }), null, 'a pattern that could not be read all the way is not saved as "no text"');

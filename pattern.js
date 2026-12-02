@@ -147,10 +147,27 @@ async function showPattern(p) {
     if (viewer.token !== token) return;
     placeBar(true);
     if (p.pattern && p.pattern.analyzed !== ANALYSIS_VERSION) { // attached by an older version
-      Object.assign(p.pattern, await analyzePattern(doc));
+      const before = { count: sizeCountOf(p), label: sizeLabel(p) };
+      const info = await analyzePattern(doc);
+      // Couldn't read it all (for example, the pattern was closed halfway): keep what was saved,
+      // and try again next time it's opened.
+      if (!info) return;
+      Object.assign(p.pattern, info);
+      // Your size is kept by its place in the lists, so check it still fits what was read now.
+      let note = null;
+      if (p.size && p.size.count !== sizeCountOf(p)) {
+        p.size = null;
+        note = sizeCountOf(p)
+          ? `This pattern was read again and has ${sizeCountOf(p)} sizes, so choose your size again.`
+          : 'This pattern was read again, so choose your size again.';
+      } else if (p.size && sizeLabel(p) !== before.label) {
+        note = `This pattern's size names were updated: you're on ${sizeLabel(p)}. Check that's your size.`;
+      }
       save();
+      if (viewer.token !== token) return;
       renderPatternSection(p);
       refreshSizeMarks();
+      if (note) toast(note);
     }
   } catch (err) {
     if (viewer.token !== token) return;
@@ -603,7 +620,7 @@ function initPatternViewer() {
 /* ---------- Your size: highlight it in every size list (see sizes.js) ---------- */
 
 // Bump when analyzePattern learns something new, so patterns attached earlier get re-read.
-const ANALYSIS_VERSION = 2;
+const ANALYSIS_VERSION = 3;
 const measureCtx = document.createElement('canvas').getContext('2d');
 
 function sizeCountOf(p) {
@@ -648,13 +665,17 @@ async function analyzePattern(doc) {
   try {
     for (let i = 1; i <= Math.min(doc.numPages, 40); i++) pages.push((await pageText({ page: await doc.getPage(i) })).str);
   } catch (err) {
+    // Don't save a half-read pattern as "no text" (it would never be read again): null means
+    // "not read yet", so it's read again the next time it's opened.
     console.warn('Could not read the pattern text', err);
+    return null;
   }
   const all = pages.join(' ');
-  const info = all.replace(/\s/g, '').length > 80 ? detectSizeInfo(pages) : null;
+  const readable = hasPatternText(pages);
+  const info = readable ? detectSizeInfo(pages) : null;
   return {
     analyzed: ANALYSIS_VERSION,
-    noText: all.replace(/\s/g, '').length <= 80,
+    noText: !readable,
     sizes: info ? info.labels : null,
     sizeCount: info ? info.count : null,
     gauge: parseGauge(all),
@@ -732,8 +753,11 @@ async function applySizeMarks(pg) {
   if (!key) { pg.markLayer.replaceChildren(); pg.sizeHits = []; return; }
   let text;
   try { text = await pageText(pg); } catch (err) { return; }
+  // The size as it was when this started (it can be cleared while the page text is read).
+  const [count, index] = key.split(':').map(Number);
+  const highlight = key.split(':')[2] === 'true';
   const labels = p.pattern && p.pattern.sizes;
-  const size = { count: p.size.count, index: p.size.index, labels };
+  const size = { count, index, labels };
   // A "Sizes … only" section that started on the previous page carries on onto this one.
   const carry = await sectionCarriedFrom(pg.index - 1, size);
   if (pg.marksKey !== key) return;
@@ -757,7 +781,7 @@ async function applySizeMarks(pg) {
     }
   }
   hits.forEach((hit, i) => {
-    if (p.size.highlight === false) return;
+    if (!highlight) return;
     for (const r of rangeRects(hit.start, hit.end, text, vp)) {
       const mark = el('div', { class: `size-mark ${hit.kind}`, title: MARK_TITLES[hit.kind], 'data-hit': String(i) });
       Object.assign(mark.style, { left: r.left + '%', top: r.top + '%', width: r.width + '%', height: r.height + '%' });
@@ -784,7 +808,7 @@ function openSizeDialog() {
   choices.replaceChildren();
   $('#size-manual').hidden = !!labels;
   $('#size-detected').textContent = pat.noText
-    ? "This PDF is a scanned picture, so its text can't be read and your numbers can't be highlighted. You can still note which size you're making."
+    ? "This PDF has no pattern text to read (it's a scanned picture, or a web page that saved blank), so your numbers can't be highlighted. You can still note which size you're making."
     : labels
       ? `This pattern comes in ${labels.length} sizes. Pick yours: its numbers will be highlighted, and you can tap one to set up a counter or row goal.`
       : count
@@ -822,7 +846,7 @@ function saveSizeDialog(e) {
   } else {
     count = parseInt(form.elements.count.value, 10);
     index = parseInt(form.elements.index.value, 10) - 1;
-    if (!(count >= 2 && count <= 15 && index >= 0 && index < count)) { toast('Check the two numbers.'); return; }
+    if (!(count >= 2 && count <= MAX_SIZES && index >= 0 && index < count)) { toast('Check the two numbers.'); return; }
   }
   p.size = { count, index, highlight: form.elements.highlight.checked, others: form.elements.others.value || 'show' };
   $('#size-dialog').close();

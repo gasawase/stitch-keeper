@@ -13,5 +13,8 @@ tests/output/
 # Python bytecode
 __pycache__/
 
+# Per-feature personal testing checklist (kept in each worktree, never committed)
+docs/review-checklist.md
+
 # Personal Claude reviewer persona (backed up outside this repo)
 .claude/agents/knitter.md

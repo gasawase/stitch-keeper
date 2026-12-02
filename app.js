@@ -45,7 +45,7 @@ function normalizeSize(size) {
   if (!size || typeof size !== 'object') return null;
   const count = Math.floor(num(size.count));
   const index = Math.floor(num(size.index, -1));
-  if (count < 2 || count > 15 || index < 0 || index >= count) return null;
+  if (count < 2 || count > MAX_SIZES || index < 0 || index >= count) return null;
   const others = ['show', 'fade', 'hide'].includes(size.others) ? size.others : 'show';
   return { count, index, highlight: size.highlight !== false, others };
 }
@@ -55,7 +55,7 @@ function normalizeSize(size) {
 function normalizePattern(pat) {
   if (!pat || typeof pat !== 'object' || Array.isArray(pat)) return null;
   const count = Math.floor(num(pat.sizeCount));
-  const sizes = Array.isArray(pat.sizes) && pat.sizes.length >= 2 && pat.sizes.length <= 15 && pat.sizes.every((x) => typeof x === 'string' && x.length <= 30)
+  const sizes = Array.isArray(pat.sizes) && pat.sizes.length >= 2 && pat.sizes.length <= MAX_SIZES && pat.sizes.every((x) => typeof x === 'string' && x.length <= 30)
     ? pat.sizes : null;
   const gauge = normalizeGauge(pat.gauge);
   return {
@@ -64,7 +64,7 @@ function normalizePattern(pat) {
     analyzed: num(pat.analyzed),
     noText: !!pat.noText,
     sizes,
-    sizeCount: count >= 2 && count <= 15 ? count : null,
+    sizeCount: count >= 2 && count <= MAX_SIZES ? count : null,
     gauge: gauge && Number.isFinite(pat.gauge.sts) ? { ...gauge, sts: pat.gauge.sts } : gauge,
   };
 }

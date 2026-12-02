@@ -34,6 +34,10 @@ threw = false;
 try { migrate({ foo: 1 }); } catch (err) { threw = true; }
 ok(threw, 'a file that is not a backup is refused');
 ok(normalizeSize({ count: 9, index: 9 }) === null && normalizeSize({ count: 9, index: 2 }).index === 2, 'size choice is checked');
+// up to 20 sizes (HARVEST has 19, baby to adult); more than that is refused
+const nineteen = Array.from({ length: 19 }, (_, i) => `s${i}`);
+eq([normalizeSize({ count: 19, index: 18 }) && normalizeSize({ count: 19, index: 18 }).index, normalizeSize({ count: 21, index: 2 })], [18, null], '19 sizes are kept, 21 are not');
+eq([normalizePattern({ sizes: nineteen, sizeCount: 19 }).sizeCount, normalizePattern({ sizes: nineteen, sizeCount: 19 }).sizes.length], [19, 19], 'a 19-size pattern keeps its sizes when loaded');
 ok(normalizeGauge({ rows: 0, per: 4 }) === null && normalizeGauge({ rows: 28, per: 4 }).unit === 'in', 'gauge is checked');
 
 // The "not saving" banner
