@@ -203,17 +203,23 @@ dialog label.toggle { display: flex; margin: 0; }
 
 /* Toast */
 .toast {
+  /* Centered with left/right and auto margins (not left: 50%, which made long messages wrap at
+     half the screen width and squeezed them into a circle). */
   position: fixed;
-  left: 50%;
+  left: 0;
+  right: 0;
+  margin: 0 auto;
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  box-sizing: border-box;
   bottom: calc(20px + env(safe-area-inset-bottom));
-  transform: translateX(-50%);
   background: var(--text);
   color: var(--bg);
   padding: 10px 18px;
-  border-radius: 999px;
+  border-radius: 20px; /* a pill on one line, a rounded box when the text wraps */
+  text-align: center;
   font-size: 0.95rem;
   z-index: 10;
-  max-width: calc(100vw - 32px);
 }
 
 .toast-action { margin-left: 8px; border: 0; background: none; color: inherit; font: inherit; font-weight: 700;

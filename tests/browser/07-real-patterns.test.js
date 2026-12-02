@@ -36,3 +36,41 @@ await check('OzettaSeasonsSweater2021E.pdf', { sizes: NINE, gauge: [30, 4, 'in']
 await check('SlowMorningDK_EN_v1.pdf', { sizes: ['1', '2', '3'], gauge: [40, 10, 'cm'], size: 1, atLeast: 6, pages: { 1: ['22', '8,6'], 2: ['52', '26'] } });
 await check('tkm-crew-neck-cropped-balloon-sleeves.pdf', { sizes: NINE, gauge: [20, 10, 'cm'], size: 2, atLeast: 28, pages: { 3: ['74'], 5: ['30'] }, skipOn: [5] });
 await check('SOS_Basic_Sock.pdf', { noText: true });
+
+// "Fade other sizes" mustn't fade the K in "K21 (21) 23 (23) 25 (27) 31 (31) 33" (October Pullover,
+// p.5). The line is justified: the PDF stretches its spaces, which once pushed the fade onto the K.
+// Checked against the drawn page: the faded box starts in the white gap after the K's ink.
+{
+  const pdf = await realPattern('ENG_Ozetta_OctoberPullover.pdf');
+  if (!pdf) skip('ENG_Ozetta_OctoberPullover.pdf is not in Patterns/ (fading check)');
+  else {
+    await newProject('Fade check');
+    await attach(pdf);
+    await chooseSize(4); // XL: the faded part starts at "21", right after the K
+    current().zoom = 2; layoutPages(); await wait(300);
+    const pg = viewer.pages[4];
+    pg.wrap.scrollIntoView(); await waitFor(() => pg.renderedWidth && !pg.task, 10000); await wait(300);
+    pg.marksKey = null; await applySizeMarks(pg);
+    const t = await pageText(pg);
+    const vp = pg.page.getViewport({ scale: 1 });
+    for (const key of ['Round 1: K6 (left sleeve), SM, 8 raglan, SM, K21', '(right sleeve), SM, 8 raglan, SM, K21']) {
+      const at = t.str.indexOf(key) + key.length - 2; // the "2" of 21
+      const two = rangeRects(at, at + 1, t, vp, 0)[0];
+      // the faded box that starts this list
+      const fade = [...pg.markLayer.querySelectorAll('.size-other')]
+        .map((m) => ({ left: parseFloat(m.style.left), top: parseFloat(m.style.top), height: parseFloat(m.style.height) }))
+        .filter((m) => Math.abs(m.top - two.top) < two.height / 2)
+        .sort((a, b) => Math.abs(a.left - two.left) - Math.abs(b.left - two.left))[0];
+      if (!fade) { ok(false, `${key}: a faded box at the start of the list`); continue; }
+      // Read the page drawing along the middle of that line of text
+      const cv = pg.canvas, sx = cv.width / 100, sy = cv.height / 100;
+      const y0 = Math.round((two.top + two.height * 0.3) * sy), h = Math.max(1, Math.round(two.height * 0.4 * sy));
+      const x0 = Math.round((fade.left - 4) * sx), w = Math.round(4 * sx);
+      const data = cv.getContext('2d').getImageData(x0, y0, w + 1, h).data;
+      const inkAt = (col) => { for (let r = 0; r < h; r++) { const i = (r * (w + 1) + col) * 4; if (data[i] + data[i + 1] + data[i + 2] < 3 * 140) return true; } return false; };
+      ok(!inkAt(w) && !inkAt(w - 1), `${key.slice(-12)}: the fade doesn't start on the K's ink`);
+      ok([...Array(w).keys()].some((c) => inkAt(c)), `${key.slice(-12)}: the K is just before the fade`);
+    }
+    q('#pattern-back').click(); await wait(150);
+  }
+}
