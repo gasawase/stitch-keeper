@@ -26,7 +26,7 @@
   <section id="projects-view" class="view">
     <header class="topbar">
       <h1>Stitch Keeper</h1>
-      <button class="icon-btn" id="menu-btn" aria-label="Backup and settings">⋯</button>
+      <button class="icon-btn" id="menu-btn" aria-label="Backup and moving projects">⋯</button>
     </header>
     <main class="content">
       <ul id="project-list" class="project-list"></ul>
@@ -44,6 +44,7 @@
     <header class="topbar">
       <button class="icon-btn" id="back-btn" aria-label="Back to projects">‹</button>
       <h1 id="project-title" class="truncate"></h1>
+      <button class="icon-btn" id="send-btn" aria-label="Send this project to another device" title="Send to another device"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="M7 8l5-5 5 5"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></svg></button>
       <button class="icon-btn" id="edit-project-btn" aria-label="Edit project">✎</button>
     </header>
     <main class="content">
@@ -146,10 +147,6 @@
       <label>Name
         <input name="name" required maxlength="80" placeholder="e.g. Cozy cabled hat">
       </label>
-      <div id="send-project-box" hidden>
-        <button type="button" class="btn wide" id="send-project-btn">Send to another device…</button>
-        <p class="hint">Saves one file with this project, its sections, counters, size, and pattern PDF. Open it on your phone or tablet with ⋯ → Add a project from a file.</p>
-      </div>
       <div class="dialog-actions">
         <button type="button" class="btn danger" id="delete-project-btn" hidden>Delete</button>
         <span class="spacer"></span>
@@ -297,17 +294,17 @@
   </dialog>
 
   <!-- Backup dialog -->
-  <dialog id="menu-dialog">
+  <dialog id="menu-dialog" aria-labelledby="menu-title">
     <div class="dialog-body">
-      <h2>Backup</h2>
-      <p class="hint">Your projects are saved on this device only. Save a backup file now and then, or use one to move your projects to another device. Pattern PDFs aren't in the backup. To move one project with its PDF, use Send to another device (below).</p>
+      <h2 id="menu-title">Backup</h2>
+      <p class="hint">Your projects are saved on this device only. Save a backup file now and then: it holds every project, but not the pattern PDFs. To move one project with its PDF, open it and tap the send button at the top.</p>
       <p class="hint" id="last-backup"></p>
       <button class="btn wide" id="export-btn">Save backup file</button>
       <label class="btn wide file-btn">Restore from backup…
         <input type="file" id="import-input" accept="application/json,text/plain,application/octet-stream,.json" hidden>
       </label>
-      <h2>Projects from another device</h2>
-      <p class="hint">On the device that has the project, open it and tap ✎ → Send to another device. Get the file here (Quick Share, Drive, email, or a cable), then add it. Its pattern PDF comes too.</p>
+      <h2>Add a project from another device</h2>
+      <p class="hint">On the other device, open the project and tap the send button at the top. Get the file here (AirDrop, Quick Share, Drive, email, or a cable; on an iPhone or iPad, save it to Files first), then add it. Its pattern PDF comes too.</p>
       <label class="btn wide file-btn">Add a project from a file…
         <input type="file" id="project-file-input" accept="application/json,text/plain,application/octet-stream,.json" hidden>
       </label>

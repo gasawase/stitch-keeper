@@ -111,9 +111,10 @@ const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
 
 function ensurePatternDefaults(p) {
   if (!p.bar) p.bar = { ...DEFAULT_BAR };
-  if (p.barFollows === undefined) p.barFollows = true;
-  if (!p.barDir) p.barDir = 'down';
-  if (!p.zoom) p.zoom = 1;
+  p.barFollows = p.barFollows !== false;
+  if (p.barDir !== 'up') p.barDir = 'down';
+  // A huge zoom (e.g. from a crafted project file) would make a canvas too big to draw.
+  p.zoom = Number.isFinite(p.zoom) ? clamp(p.zoom, 0.5, 4) : 1;
 }
 
 function patternViewOpen() {

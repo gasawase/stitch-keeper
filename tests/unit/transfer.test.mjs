@@ -29,7 +29,17 @@ test('a project and its PDF survive the trip', () => {
   assert.equal(back.schema, 3);
   assert.equal(back.project.size.index, 2);
   assert.equal(back.pdf.name, 'Hat.pdf');
-  assert.deepEqual(new Uint8Array(back.pdf.data), u8);
+  assert.deepEqual(T.base64ToBytes(back.pdf.base64), u8);
+});
+
+test('the file built from parts is the same JSON', () => {
+  const u8 = pdfBytes();
+  const bundle = T.makeBundle({ id: 'p1', name: 'Hat "cabled"' }, { name: 'H"at.pdf', base64: T.bytesToBase64(u8) }, 3, 9);
+  const joined = T.bundleParts(bundle).join('');
+  assert.deepEqual(JSON.parse(joined), JSON.parse(JSON.stringify(bundle)));
+  assert.deepEqual(T.base64ToBytes(T.readBundle(JSON.parse(joined)).pdf.base64), u8);
+  const plain = T.makeBundle({ id: 'p2' }, null, 3, 9);
+  assert.deepEqual(T.bundleParts(plain), [JSON.stringify(plain)]);
 });
 
 test('a project without a pattern', () => {
@@ -43,7 +53,8 @@ test('bad files are refused with a clear message', () => {
   assert.throws(() => T.readBundle(null), /isn't a Stitch Keeper project/);
   assert.throws(() => T.readBundle({ format: 'stitch-keeper-project', version: 2, project: {} }), /newer version/);
   assert.throws(() => T.readBundle({ format: 'stitch-keeper-project', version: 1 }), /damaged/);
-  assert.throws(() => T.readBundle({ format: 'stitch-keeper-project', version: 1, project: {}, pdf: { data: '!!!' } }), /damaged/);
+  assert.throws(() => T.readBundle({ format: 'stitch-keeper-project', version: 1, project: {}, pdf: { data: '!!!!' } }), /can’t be read/);
+  assert.throws(() => T.readBundle({ format: 'stitch-keeper-project', version: 1, project: {}, pdf: { data: 'JVBERi0' } }), /can’t be read/);
   const notPdf = T.bytesToBase64(new TextEncoder().encode('hello world'));
   assert.throws(() => T.readBundle({ format: 'stitch-keeper-project', version: 1, project: {}, pdf: { data: notPdf } }), /isn’t a PDF/);
 });

@@ -50,6 +50,25 @@ function normalizeSize(size) {
   return { count, index, highlight: size.highlight !== false, others };
 }
 
+// What analyzePattern() stored about the PDF. Only known fields, each checked, since a project file
+// from someone else can hold anything (e.g. sizes: "abc" would break the size dialog).
+function normalizePattern(pat) {
+  if (!pat || typeof pat !== 'object' || Array.isArray(pat)) return null;
+  const count = Math.floor(num(pat.sizeCount));
+  const sizes = Array.isArray(pat.sizes) && pat.sizes.length >= 2 && pat.sizes.length <= 15 && pat.sizes.every((x) => typeof x === 'string' && x.length <= 30)
+    ? pat.sizes : null;
+  const gauge = normalizeGauge(pat.gauge);
+  return {
+    name: typeof pat.name === 'string' && pat.name ? pat.name.slice(0, 200) : 'Pattern',
+    pages: Math.max(1, Math.floor(num(pat.pages, 1))),
+    analyzed: num(pat.analyzed),
+    noText: !!pat.noText,
+    sizes,
+    sizeCount: count >= 2 && count <= 15 ? count : null,
+    gauge: gauge && Number.isFinite(pat.gauge.sts) ? { ...gauge, sts: pat.gauge.sts } : gauge,
+  };
+}
+
 function normalizeSection(s) {
   const bar = s.bar && typeof s.bar === 'object' && Number.isFinite(s.bar.y) && Number.isFinite(s.bar.h)
     ? { page: Math.max(0, Math.floor(num(s.bar.page))), y: s.bar.y, h: s.bar.h }
@@ -80,7 +99,7 @@ function normalizeProject(raw, id) {
     notes: typeof raw.notes === 'string' ? raw.notes : '',
     created: num(raw.created, now),
     updated: num(raw.updated, now),
-    pattern: raw.pattern && typeof raw.pattern === 'object' ? raw.pattern : null,
+    pattern: normalizePattern(raw.pattern),
     sections,
     activeSection: active.id,
     size: normalizeSize(raw.size),
@@ -211,10 +230,12 @@ function parsePositiveInt(value) {
   return Number.isFinite(n) && n > 0 ? n : null;
 }
 
-let toastTimer;
+let toastTimer, toastId = 0;
 // The toast stays in the page (just invisible) so screen readers reliably announce it.
 // toast('Done', { action: 'Undo', run: fn }) adds a button and stays up longer.
-function toast(message, { action, run } = {}) {
+// toast('Working…', { busy: true }) stays up until the next toast or hideToast(id). Returns an id.
+// Longer messages stay up longer, so there's time to read them.
+function toast(message, { action, run, busy } = {}) {
   const t = $('#toast');
   t.textContent = message;
   if (action) {
@@ -222,8 +243,20 @@ function toast(message, { action, run } = {}) {
   }
   t.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { t.classList.remove('show'); }, action ? 8000 : 2600);
+  if (!busy) {
+    const ms = action ? 8000 : Math.min(7000, Math.max(2600, message.length * 60));
+    toastTimer = setTimeout(() => { t.classList.remove('show'); }, ms);
+  }
+  return ++toastId;
 }
+
+// Hides the toast, if it's still the one with this id (a newer message stays).
+function hideToast(id) {
+  if (id === toastId) $('#toast').classList.remove('show');
+}
+
+// Lets the browser draw (e.g. a "working…" toast) before a long piece of work blocks the page.
+const nextPaint = () => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
 
 // Is this counter on one of its "remind me" rows right now?
 function counterDue(c) {
@@ -546,7 +579,6 @@ function openProjectDialog(id) {
   form.reset();
   $('#project-dialog-title').textContent = p ? 'Edit project' : 'New project';
   $('#delete-project-btn').hidden = !p;
-  $('#send-project-box').hidden = !p;
   form.elements.name.value = p ? p.name : '';
   $('#project-dialog').showModal();
 }
@@ -834,7 +866,7 @@ $('#export-btn').addEventListener('click', async () => {
   const data = { ...state, exported: Date.now(), projects: state.projects.map((p) => ({ ...p, history: [] })) };
   const name = `stitch-keeper-backup-${new Date().toISOString().slice(0, 10)}.json`;
   try {
-    await deliverFile(JSON.stringify(data, null, 2), name, 'Stitch Keeper backup', isIOS);
+    await deliverFile([JSON.stringify(data, null, 2)], name, 'Stitch Keeper backup', isIOS);
     try { localStorage.setItem(LAST_BACKUP_KEY, String(Date.now())); } catch (err) { /* ignore */ }
     showLastBackup();
   } catch (err) {
@@ -842,31 +874,37 @@ $('#export-btn').addEventListener('click', async () => {
   }
 });
 
-// Saves a JSON file: through the share sheet when `share` is true and the device can share
-// files, otherwise as a download. Throws AbortError when the share sheet is closed.
-async function deliverFile(json, name, title, share) {
-  const blob = new Blob([json], { type: 'application/json' });
+// A JSON file from pieces of text (see bundleParts), without joining them into one big string.
+const jsonFile = (parts, name) => new File(parts, name, { type: 'application/json' });
+
+// Sends a file through the share sheet when `share` is true and the device can share it, otherwise
+// downloads it. Returns 'shared' or 'downloaded'. Throws AbortError when the share sheet is closed, and
+// NotAllowedError when the browser decides the tap was too long ago (slow packing on an old iPad).
+async function shareOrDownload(file, title, share) {
   // Download links are unreliable in iPhone/iPad home-screen apps; the share sheet ("Save to Files") works.
-  const file = new File([blob], name, { type: 'application/json' });
   if (share && navigator.canShare && navigator.canShare({ files: [file] })) {
     await navigator.share({ files: [file], title });
-    return;
+    return 'shared';
   }
-  const url = URL.createObjectURL(blob);
-  const a = el('a', { href: url, download: name });
+  const url = URL.createObjectURL(file);
+  const a = el('a', { href: url, download: file.name });
   document.body.append(a);
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+  return 'downloaded';
 }
+
+const deliverFile = (parts, name, title, share) => shareOrDownload(jsonFile(parts, name), title, share);
 
 $('#import-input').addEventListener('change', async (e) => {
   const file = e.target.files[0];
   e.target.value = '';
   if (!file) return;
+  const doc = await readJsonFile(file);
+  if (doc === null) return;
   let data;
   try {
-    const doc = JSON.parse(await file.text());
     if (isBundle(doc)) { await importProjectFile(doc); return; } // a project file picked by mistake: add it
     data = migrate(doc);
   } catch (err) {
@@ -890,36 +928,105 @@ $('#import-input').addEventListener('change', async (e) => {
 
 /* ---------- Project files (send one project, with its PDF, to another device) ---------- */
 
+// base64 <-> bytes using the browser's own (native) code: far less memory and time on a phone than
+// building strings in JS (bytesToBase64 / base64ToBytes in transfer.js are the fallback).
+function bufferToBase64(buffer) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result.slice(reader.result.indexOf(',') + 1));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(new Blob([buffer]));
+  });
+}
+
+async function base64ToBuffer(b64) {
+  try {
+    return await (await fetch(`data:application/octet-stream;base64,${b64}`)).arrayBuffer();
+  } catch (err) {
+    return base64ToBytes(b64).buffer;
+  }
+}
+
 async function projectBundle(p) {
   if (p.id === currentId) flushNotes();
   storeSection(p);
   let pdf = null;
   if (p.pattern) {
-    try { pdf = await getPatternFile(p.id); } catch (err) { console.warn('Could not read the pattern', err); }
+    try {
+      const file = await getPatternFile(p.id);
+      if (file && file.data) pdf = { name: file.name, base64: await bufferToBase64(file.data) };
+    } catch (err) { console.warn('Could not read the pattern', err); }
   }
-  return makeBundle(p, pdf && pdf.data ? pdf : null, SCHEMA_VERSION);
+  return makeBundle(p, pdf, SCHEMA_VERSION);
 }
 
-$('#send-project-btn').addEventListener('click', async () => {
-  const p = projectById(editingProjectId);
-  if (!p) return;
-  // Keep a new name typed before tapping Send (the file is named after the project).
-  const name = $('#project-form').elements.name.value.trim();
-  if (name && name !== p.name) { p.name = name; changed(p); }
-  $('#project-dialog').close();
-  toast('Getting the file ready…');
+// Packs a project (and its PDF) into a file, then shares or downloads it. btn shows that it's busy.
+async function sendProject(p, btn) {
+  if (btn) { btn.disabled = true; btn.setAttribute('aria-busy', 'true'); }
+  let busy = toast('Getting the file ready…', { busy: true });
   try {
+    if (p.pattern) {
+      try {
+        const f = await getPatternFile(p.id);
+        if (f && f.data) busy = toast(`Packing the pattern (${Math.max(1, Math.round(f.data.byteLength / 1e6))} MB)…`, { busy: true });
+      } catch (err) { /* projectBundle reports it */ }
+    }
+    await nextPaint();
     const bundle = await projectBundle(p);
-    // Phones and tablets get the share sheet (Quick Share, Drive, email, ...); a PC saves the file.
+    const file = sendFile.make(bundle, p);
+    // Phones and tablets get the share sheet (AirDrop, Quick Share, Drive, ...); a PC saves the file.
     const share = isIOS || matchMedia('(pointer: coarse)').matches;
-    await deliverFile(JSON.stringify(bundle), bundleFileName(p.name), p.name, share);
-    toast(p.pattern && !bundle.pdf
-      ? "Saved, but the pattern PDF couldn't be read, so it isn't in the file."
-      : 'Saved. Open it on the other device: ⋯ → Add a project from a file.');
+    const missingPdf = !!p.pattern && !bundle.pdf;
+    try {
+      reportSent(await shareOrDownload(file, p.name, share), file, missingPdf);
+    } catch (err) {
+      if (!(err && err.name === 'NotAllowedError')) throw err;
+      // Packing took too long for the browser to count it as part of the tap: a second tap shares it.
+      toast('The file is ready.', { action: 'Share', run: () => shareAgain(file, p.name, missingPdf) });
+    }
   } catch (err) {
-    if (err && err.name !== 'AbortError') toast("Couldn't save the project file.");
+    if (err && err.name === 'AbortError') hideToast(busy);
+    else toast("Couldn't make the project file.");
+  } finally {
+    if (btn) { btn.disabled = false; btn.removeAttribute('aria-busy'); }
   }
+}
+
+// On an object so tests can see the file that would be sent.
+const sendFile = { make: (bundle, p) => jsonFile(bundleParts(bundle), bundleFileName(p.name)) };
+
+async function shareAgain(file, title, missingPdf) {
+  try {
+    reportSent(await shareOrDownload(file, title, true), file, missingPdf);
+  } catch (err) {
+    if (err && err.name === 'AbortError') return;
+    reportSent(await shareOrDownload(file, title, false), file, missingPdf); // still refused: save it instead
+  }
+}
+
+function reportSent(how, file, missingPdf) {
+  const where = how === 'shared' ? 'Sent.' : `Saved as “${file.name}” (look in Downloads).`;
+  toast(missingPdf
+    ? `${where} The pattern PDF couldn't be read, so it isn't in the file.`
+    : `${where} On the other device: ⋯ → Add a project from a file.`);
+}
+
+$('#send-btn').addEventListener('click', (e) => {
+  const p = current();
+  if (p) sendProject(p, e.currentTarget);
 });
+
+const MAX_FILE_BYTES = 60e6; // project files are the PDF plus about a third; patterns are rarely over 40 MB
+const MAX_PROJECT_CHARS = 500e3;
+
+// Reads a picked file as JSON. Returns null (after telling the user) if it's far too big; undefined if it isn't JSON.
+async function readJsonFile(file) {
+  if (file.size > MAX_FILE_BYTES) {
+    toast('That file is too big to be a Stitch Keeper file.');
+    return null;
+  }
+  try { return JSON.parse(await file.text()); } catch (err) { return undefined; }
+}
 
 // Asks what to do when this device already has the project in a file: 'replace', 'copy' (keep both), or null.
 function askReplace(here, incoming, exported) {
@@ -975,7 +1082,21 @@ async function importProjectFile(doc) {
     return false;
   }
   p.history = []; // undo steps from a file aren't checked like the rest, and aren't needed
-  if (!bundle.pdf) p.pattern = null;
+  // A project's own data is a few KB; a huge one (e.g. a crafted file) would fill the device's storage.
+  if (JSON.stringify(p).length > MAX_PROJECT_CHARS) {
+    toast('This project file is too big to add (its notes or names are far too long).');
+    return false;
+  }
+  let pdf = null;
+  if (bundle.pdf) {
+    try { pdf = { name: bundle.pdf.name, data: await base64ToBuffer(bundle.pdf.base64) }; } catch (err) {
+      toast('This project file is damaged (its pattern can’t be read).');
+      return false;
+    }
+    bundle.pdf = null; // let the big base64 text go
+  }
+  if (!pdf) p.pattern = null;
+  else if (p.pattern) p.pattern.analyzed = 0; // re-read sizes and gauge from the PDF itself, not the file's word for it
 
   let index = state.projects.findIndex((x) => x.id === p.id);
   let old = null, oldPdf = null;
@@ -997,7 +1118,7 @@ async function importProjectFile(doc) {
   }
 
   if (viewer.projectId === p.id) closePatternDoc();
-  if (!(await storePdf(p.id, bundle.pdf))) return false;
+  if (!(await storePdf(p.id, pdf))) return false;
   // Dated when the file was made, so if it's sent again unchanged, the next replace question shows no warning,
   // and counting here afterwards shows as newer.
   p.updated = bundle.exported || Date.now();
@@ -1035,13 +1156,19 @@ $('#project-file-input').addEventListener('change', async (e) => {
   const file = e.target.files[0];
   e.target.value = '';
   if (!file) return;
-  let doc;
-  try { doc = JSON.parse(await file.text()); } catch (err) { doc = null; }
-  if (doc && !isBundle(doc) && Array.isArray(doc.projects)) {
-    toast('That’s a backup file. Use “Restore from backup…” for it.');
-    return;
+  const busy = toast('Opening the file…', { busy: true });
+  await nextPaint();
+  try {
+    const doc = await readJsonFile(file);
+    if (doc === null) return;
+    if (doc && !isBundle(doc) && Array.isArray(doc.projects)) {
+      toast('That’s a backup file. Use “Restore from backup…” for it.');
+      return;
+    }
+    await importProjectFile(doc);
+  } finally {
+    hideToast(busy); // still up only if nothing else was said (e.g. Cancel in the replace question)
   }
-  await importProjectFile(doc);
 });
 
 /* ---------- Keep screen on ---------- */

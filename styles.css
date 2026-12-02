@@ -195,7 +195,8 @@ dialog form, .dialog-body { padding: 20px; display: grid; gap: 14px; }
 dialog label { display: grid; gap: 6px; font-weight: 600; }
 dialog label.toggle { display: flex; margin: 0; }
 .hint { color: var(--muted); font-weight: 400; font-size: 0.85rem; margin: 0; }
-#send-project-box:not([hidden]) { display: grid; gap: 6px; margin-top: 14px; }
+.icon-btn svg { display: block; margin: auto; }
+.icon-btn:disabled { opacity: 0.5; }
 #menu-dialog .file-btn + h2 { padding-top: 14px; border-top: 1px solid var(--border); }
 .dialog-actions { display: flex; gap: 8px; align-items: center; margin-top: 6px; }
 .spacer { flex: 1; }

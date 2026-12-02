@@ -11,7 +11,7 @@ const pickFile = async (sel, name, content) => {
 };
 
 // ---- Set a project up "on the PC" ----
-const p = await newProject('Hat draft');
+const p = await newProject('Cabled hat');
 await addCounter({ name: 'Cable repeat', max: '8', follow: true });
 await attach(await fixture('sweater.pdf'));
 await chooseSize(2);
@@ -20,29 +20,75 @@ current().notes = 'Use the 4 mm needles';
 changed(current());
 const id = p.id, bar = { ...current().bar };
 
-// The send button is in the edit dialog, not the new-project dialog
-q('#new-project-btn').click();
-ok(q('#send-project-box').hidden, 'no send button for a new project');
-q('#project-dialog').close();
-openProjectDialog(id);
-ok(!q('#send-project-box').hidden, 'send button shown when editing a project');
-q('#project-dialog').close();
+// The send button is in the project's top bar
+goToList();
+openProject(id);
+await wait(50);
+ok(q('#send-btn') && q('#send-btn').offsetParent && /Send this project/.test(q('#send-btn').getAttribute('aria-label')), 'a labelled send button is in the project top bar');
+ok(/send button/.test(text('#menu-dialog .hint')), 'the menu points to the send button');
 
-// Tapping it saves a file (caught here instead of downloading), keeping a name typed just before
-let sent = null;
-const realDeliver = deliverFile;
-deliverFile = async (json, name) => { sent = { json, name }; };
-openProjectDialog(id);
-q('#project-form').elements.name.value = 'Cabled hat ';
-q('#send-project-btn').click();
+// Tapping it saves a file (caught here instead of downloading)
+let sent = null, partsCount = 0, busyToast = null, btnBusy = false;
+const realShare = shareOrDownload, realMake = sendFile.make;
+sendFile.make = (bundle, proj) => { partsCount = bundleParts(bundle).length; return realMake(bundle, proj); };
+shareOrDownload = async (file) => {
+  busyToast = text('#toast');
+  btnBusy = q('#send-btn').getAttribute('aria-busy') === 'true' && q('#send-btn').disabled;
+  sent = { json: await file.text(), name: file.name };
+  return 'downloaded';
+};
+q('#send-btn').click();
 await waitFor(() => sent);
-deliverFile = realDeliver;
+await wait(50);
 ok(sent, 'send makes a file');
-eq(projectById(id).name, 'Cabled hat', 'a new name typed before tapping Send is kept');
+ok(/^Packing the pattern \(\d+ MB\)…$/.test(busyToast), 'a toast says it is packing the pattern, with its size: ' + busyToast);
+ok(btnBusy && !q('#send-btn').hasAttribute('aria-busy') && !q('#send-btn').disabled, 'the button is busy while packing, and free again after');
+ok(/^Saved as “Cabled hat - Stitch Keeper\.json” \(look in Downloads\)\. On the other device/.test(text('#toast')), 'on a PC the toast says where the file went: ' + text('#toast'));
 eq(sent.name, 'Cabled hat - Stitch Keeper.json', 'file is named after the project');
 const doc = JSON.parse(sent.json);
 ok(isBundle(doc) && doc.pdf && doc.pdf.name === 'sweater.pdf', 'the file holds the project and its PDF');
+eq(partsCount, 3, 'the file is built from pieces, not one big string');
+const origBytes = new Uint8Array(await (await fixture('sweater.pdf')).arrayBuffer());
+eq(base64ToBytes(doc.pdf.data).length, origBytes.length, 'the PDF in the file is the same size as the original');
+ok(base64ToBytes(doc.pdf.data).every((b, i) => b === origBytes[i]), 'the PDF in the file is byte-for-byte the original');
 eq(doc.project.history, [], 'undo steps are left out');
+
+// Shared through the share sheet: "Sent."
+shareOrDownload = async () => 'shared';
+await sendProject(projectById(id));
+ok(/^Sent\. On the other device/.test(text('#toast')), 'after sharing the toast says Sent: ' + text('#toast'));
+
+// The share sheet closed without sending: no message left behind
+shareOrDownload = async () => { throw new DOMException('closed', 'AbortError'); };
+await sendProject(projectById(id));
+ok(!q('#toast').classList.contains('show'), 'closing the share sheet leaves no message');
+
+// Packing took too long and the browser refused to share: a second tap (Share) does it
+let tries = 0;
+shareOrDownload = async (file, title, share) => {
+  tries++;
+  if (tries === 1) throw new DOMException('no user activation', 'NotAllowedError');
+  return share ? 'shared' : 'downloaded';
+};
+await sendProject(projectById(id));
+ok(/The file is ready/.test(text('#toast')) && q('#toast .toast-action') && text('#toast .toast-action') === 'Share', 'when sharing is refused, the toast offers Share');
+q('#toast .toast-action').click();
+await wait(30);
+ok(tries === 2 && /^Sent\./.test(text('#toast')), 'tapping Share sends it');
+
+// Still refused on the second tap: the file is saved instead
+tries = 0;
+shareOrDownload = async (file, title, share) => {
+  tries++;
+  if (share) throw new DOMException('no', 'NotAllowedError');
+  return 'downloaded';
+};
+await sendProject(projectById(id));
+q('#toast .toast-action').click();
+await wait(30);
+ok(/^Saved as/.test(text('#toast')), 'if sharing is still refused, the file is saved instead');
+shareOrDownload = realShare;
+sendFile.make = realMake;
 ok(/Add a project from a file/.test(text('#toast')), 'toast says how to open it on the other device');
 
 // ---- "On the phone": a device without the project ----
@@ -55,6 +101,7 @@ await wait(50);
 
 await pickFile('#project-file-input', sent.name, sent.json);
 ok(!q('#replace-dialog').open, 'no question when the project is new');
+ok(!/Opening the file/.test(text('#toast')), 'the "Opening the file…" message is replaced by the result');
 const got = current();
 ok(got && got.id === id, 'the project is added and opened');
 eq(state.projects.length, 1, 'one project on this device');
@@ -64,7 +111,7 @@ eq(got.counters.map((c) => c.name), ['Cable repeat'], 'counters came across');
 ok(Math.abs(got.bar.y - bar.y) < 1e-9 && got.bar.page === bar.page, 'the highlight bar position came across');
 ok(got.pattern && got.pattern.pages === 3, 'pattern details came across');
 const stored = await getPatternFile(id);
-ok(stored && stored.data.byteLength > 1000, 'the PDF is stored on this device');
+ok(stored && new Uint8Array(stored.data).every((b, i) => b === origBytes[i]) && stored.data.byteLength === origBytes.length, 'the PDF stored on this device is byte-for-byte the original');
 ok(/added/.test(text('#toast')), 'toast says it was added');
 
 openPattern(id);
@@ -154,6 +201,36 @@ const other = makeBundle({ id: 'other1', name: 'Socks' }, null, SCHEMA_VERSION);
 await pickFile('#import-input', 'socks.json', JSON.stringify(other));
 eq(state.projects.map((x) => x.name).sort(), ['Cabled hat', 'Socks'], 'a project file in Restore adds the project');
 
+// ---- Crafted files: fields are checked, so a project from someone else can't break the app ----
+const crafted = makeBundle({
+  id: 'crafted1', name: 'Crafted', zoom: 1e5, barDir: 'sideways', barFollows: 'yes',
+  pattern: { name: 42, pages: -3, sizes: 'abc', sizeCount: 99, analyzed: ANALYSIS_VERSION, gauge: { rows: 'x' }, evil: true },
+  history: [{ rows: 'lots', counters: 'nope' }],
+}, { name: 'f.pdf', data: (await (await fixture('socks.pdf')).arrayBuffer()) }, SCHEMA_VERSION);
+await importProjectFile(JSON.parse(JSON.stringify(crafted)));
+const c = projectById('crafted1');
+eq([c.zoom, c.barDir, c.barFollows], [4, 'down', true], 'zoom is clamped, bar settings whitelisted');
+eq([c.pattern.name, c.pattern.pages, c.pattern.sizes, c.pattern.sizeCount, c.pattern.gauge, 'evil' in c.pattern], ['Pattern', 1, null, null, null, false], 'pattern details are checked and unknown keys dropped');
+eq(c.pattern.analyzed, 0, 'sizes are re-read from the real PDF, not trusted from the file');
+eq(c.history, [], 'undo steps from a file are dropped');
+openPattern('crafted1');
+await waitFor(() => q('.page canvas') && q('.page canvas').width > 0, 15000);
+ok(q('.page canvas').width > 0 && q('.page canvas').width < 8000, 'the crafted project opens with a sane canvas size');
+ok(await waitFor(() => projectById('crafted1').pattern.analyzed === ANALYSIS_VERSION), 'the real PDF is analysed on opening');
+goToList();
+
+const huge = makeBundle({ id: 'huge1', name: 'Huge', notes: 'x'.repeat(600000) }, null, SCHEMA_VERSION);
+await importProjectFile(JSON.parse(JSON.stringify(huge)));
+ok(!projectById('huge1') && /too big/.test(text('#toast')), 'a project with enormous notes is refused');
+
+// A file far too big to be ours isn't read at all
+const bigFile = new File(['x'], 'big.json');
+Object.defineProperty(bigFile, 'size', { value: 70e6 });
+let readIt = false;
+bigFile.text = async () => { readIt = true; return '{}'; };
+eq(await readJsonFile(bigFile), null, 'a 70 MB file is refused');
+ok(!readIt && /too big/.test(text('#toast')), 'without being read');
+
 // ---- reload ----
 
-eq(state.projects.map((x) => x.name).sort(), ['Cabled hat', 'Socks'], 'added projects survive a reload');
+eq(state.projects.map((x) => x.name).sort(), ['Cabled hat', 'Crafted', 'Socks'], 'added projects survive a reload');

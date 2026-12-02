@@ -33,23 +33,40 @@ function base64ToBytes(b64) {
   return u8;
 }
 
-// project: the saved project (its active section already stored); pdf: { name, data: ArrayBuffer } or null.
+// project: the saved project (its active section already stored).
+// pdf: { name, base64 } (the app encodes it natively, see app.js), { name, data: ArrayBuffer }, or null.
 function makeBundle(project, pdf, schema, now = Date.now()) {
+  let pdfPart = null;
+  if (pdf && (pdf.base64 || pdf.data)) {
+    pdfPart = { name: String(pdf.name || 'pattern.pdf'), data: pdf.base64 || bytesToBase64(pdf.data) };
+  }
   return {
     format: BUNDLE_FORMAT,
     version: BUNDLE_VERSION,
     schema,
     exported: now,
     project: { ...project, history: [] }, // undo steps aren't needed and only make the file bigger
-    pdf: pdf && pdf.data ? { name: String(pdf.name || 'pattern.pdf'), data: bytesToBase64(pdf.data) } : null,
+    pdf: pdfPart,
   };
+}
+
+// The bundle's JSON as pieces for new Blob(parts), so the big base64 string is never copied into one
+// even bigger string by JSON.stringify (that matters on 2 GB iPads). Joined, the parts are valid JSON.
+function bundleParts(bundle) {
+  if (!bundle.pdf) return [JSON.stringify(bundle)];
+  const head = JSON.stringify({ ...bundle, pdf: null }); // pdf is the last key: ends with "pdf":null}
+  if (!head.endsWith('"pdf":null}')) throw new Error('unexpected bundle shape');
+  return [`${head.slice(0, -5)}{"name":${JSON.stringify(bundle.pdf.name)},"data":"`, bundle.pdf.data, '"}}'];
 }
 
 function isBundle(doc) {
   return !!doc && typeof doc === 'object' && doc.format === BUNDLE_FORMAT;
 }
 
-// Checks a parsed project file. Returns { schema, exported, project, pdf: { name, data: ArrayBuffer } | null }.
+const BASE64_RE = /^[A-Za-z0-9+/]*={0,2}$/;
+
+// Checks a parsed project file. Returns { schema, exported, project, pdf: { name, base64 } | null }; the app
+// decodes the base64 itself (natively, which is much lighter than base64ToBytes on a phone).
 // Throws an Error whose message can be shown to the user.
 function readBundle(doc) {
   if (!isBundle(doc)) throw new Error("That file isn't a Stitch Keeper project.");
@@ -61,13 +78,12 @@ function readBundle(doc) {
   }
   let pdf = null;
   if (doc.pdf) {
-    if (typeof doc.pdf.data !== 'string') throw new Error('This project file is damaged (its pattern is missing).');
-    let bytes;
-    try { bytes = base64ToBytes(doc.pdf.data); } catch (err) { throw new Error('This project file is damaged (its pattern can’t be read).'); }
-    if (!(bytes.length >= 5 && String.fromCharCode(...bytes.subarray(0, 5)) === '%PDF-')) {
-      throw new Error('This project file is damaged (its pattern isn’t a PDF).');
-    }
-    pdf = { name: typeof doc.pdf.name === 'string' && doc.pdf.name ? doc.pdf.name : 'pattern.pdf', data: bytes.buffer };
+    const b64 = doc.pdf.data;
+    if (typeof b64 !== 'string' || !b64) throw new Error('This project file is damaged (its pattern is missing).');
+    if (b64.length % 4 !== 0 || !BASE64_RE.test(b64)) throw new Error('This project file is damaged (its pattern can’t be read).');
+    // Every PDF starts with "%PDF-", which is "JVBERi" in base64.
+    if (!b64.startsWith('JVBERi')) throw new Error('This project file is damaged (its pattern isn’t a PDF).');
+    pdf = { name: typeof doc.pdf.name === 'string' && doc.pdf.name ? doc.pdf.name : 'pattern.pdf', base64: b64 };
   }
   return { schema: Number.isFinite(doc.schema) ? doc.schema : 1, exported: Number.isFinite(doc.exported) ? doc.exported : null, project: doc.project, pdf };
 }
@@ -91,5 +107,5 @@ function bundleFileName(projectName) {
 
 // Lets the test runner (Node) load this file too; in the browser these are plain globals.
 if (typeof module !== 'undefined') {
-  module.exports = { BUNDLE_FORMAT, BUNDLE_VERSION, bytesToBase64, base64ToBytes, makeBundle, isBundle, readBundle, bundleFileName, projectSummary };
+  module.exports = { BUNDLE_FORMAT, BUNDLE_VERSION, bytesToBase64, base64ToBytes, makeBundle, bundleParts, isBundle, readBundle, bundleFileName, projectSummary };
 }

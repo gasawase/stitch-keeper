@@ -32,14 +32,16 @@ A knitting companion web app for phone and tablet: a row counter and a pattern v
 
 **Data**
 - Everything stays on the device. Backup and restore use a file from the ⋯ menu. Pattern PDFs aren't included in backups.
-- **Send a project to another device**, PDF and all: set a pattern up on the PC (size, sections, counters, bar), then ✎ → *Send to another device* saves one file
+- **Send a project to another device**, PDF and all: set a pattern up on the PC (size, sections, counters, bar), then the send button (top right of the project) saves one file
   (`<name> - Stitch Keeper.json`). Get it to the phone with Quick Share, Google Drive, email, or a cable, and open it there with ⋯ → *Add a project from a file*.
   If the phone already has the project, it shows both copies side by side ("Row 42 · last changed today" and "Row 12 · sent Nov 28"), warns if you've counted
   on the phone since the file was made, and lets you **Replace**, **Keep both**, or **Cancel**. A replaced copy comes back with **Undo**.
-  Phones and tablets send through the share sheet; a PC saves the file. Knit on one device at a time and send the project back when you switch.
+  Phones and tablets send through the share sheet; a PC saves the file. If an older iPad takes too long packing a big pattern and refuses the
+  share sheet, the message offers a **Share** button to tap. Knit on one device at a time and send the project back when you switch.
   The file holds the copyrighted PDF, so keep it to your own devices. Project files and backups are in `.gitignore`.
 - **Safety:** project files can come from other people, so a Content-Security-Policy in `index.html` lets only the app's own scripts run,
-  and pdf.js opens every PDF with `isEvalSupported: false`.
+  and pdf.js opens every PDF with `isEvalSupported: false`. Imported fields are checked (zoom, bar, pattern details), sizes are re-read
+  from the PDF itself, and files over 60 MB are refused without being read.
 - Saved data is versioned (`SCHEMA_VERSION` and `migrate()` in `app.js`), so older saves and backups upgrade automatically.
 
 ## Running it
