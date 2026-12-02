@@ -1,15 +1,25 @@
 # To do: things to add to Stitch Keeper
 
-A running list of features and ideas. Add to it freely; when something is built, tick it off or delete it. Bigger items get their own plan in `docs/` (like [ocr-plan.md](ocr-plan.md)) when work starts.
+A running list of features and ideas, one section per feature. Add to it freely; when something is built, tick it off or delete it. Bigger features get their own plan in `docs/` (like [ocr-plan.md](ocr-plan.md)) when work starts.
 
-## Features
+**Features:**
+1. [Pick my size from my measurements](#pick-my-size-from-my-measurements)
+2. [Several of the same project at once](#several-of-the-same-project-at-once)
+3. [Abbreviation cheat sheet and stitch guides](#abbreviation-cheat-sheet-and-stitch-guides)
+4. ["Where was I?" card](#where-was-i-card)
+5. [AT THE SAME TIME helper](#at-the-same-time-helper)
+6. [Ravelry](#ravelry)
+7. [Code clean-up (from the code reviews)](#code-clean-up-from-the-code-reviews)
 
-### Pick my size from my measurements
+---
+
+## Pick my size from my measurements
 Enter my body measurements once, and when a pattern is opened, the app suggests the size that will fit best. Size names don't mean the same thing across patterns (one designer's Medium is another's Large), so it should go by the pattern's **finished measurements** and **ease**, never by the size name.
 
 It should work for anything knitted and worn: hats, shirts, sweaters, cardigans, vests, cowls, scarves, shawls, gloves, mittens, socks, and so on.
 
-**My measurements** (saved once, in inches or cm, editable any time):
+### My measurements
+Saved once, in inches or cm, editable any time:
 - Head circumference (hats, headbands, cowls worn over the head)
 - Neck circumference (cowls, collars, turtlenecks)
 - Chest/bust, waist, and hip (sweaters, shirts, vests, cardigans)
@@ -19,14 +29,18 @@ It should work for anything knitted and worn: hats, shirts, sweaters, cardigans,
 - Foot circumference, foot length, and leg/calf (socks)
 - Only the ones relevant to the item need to be filled in.
 
-**Profiles (who I'm knitting for):**
+### Measure a favorite garment
+- Many knitters lay a sweater that fits well flat and measure that. A profile can also store these "finished measurements I like" for a kind of item (sweater, hat, socks, and so on).
+- When a profile has them, the size picker matches the pattern's finished measurements to them directly, with no guessing about ease.
+
+### Profiles (who I'm knitting for)
 - Save a profile for each person (me, family, friends), each with its own name and measurements.
 - When starting a project, choose who it's for. The size suggestion uses that person's measurements.
 - I can change who a project is for later, and the suggestion updates.
 - Each profile has a default fit (snug, standard, or relaxed), set when the profile is made. If I don't choose one, it's standard.
 - Profiles live in settings.
 
-**How it picks the size:**
+### How it picks the size
 - Each kind of item has a key measurement: head for hats, chest for sweaters, hand for gloves, foot for socks, and so on.
 - Read the pattern's finished measurements for each size (for example "Finished chest: 34 (38, 42, 46)"), lined up with the size list `sizes.js` already reads.
 - Read the recommended ease if the pattern gives one ("to be worn with 4" positive ease"). Otherwise use a sensible default per item: hats and socks usually have negative ease (about 10% smaller than the body), sweaters usually have positive ease, and scarves and most shawls aren't sized at all.
@@ -35,7 +49,9 @@ It should work for anything knitted and worn: hats, shirts, sweaters, cardigans,
 - I always get the final say: the suggestion just pre-selects the size used for highlighting.
 - If the pattern has no finished measurements the app can read, ask me to type them in (this ties in with the "check the numbers" screen in the OCR plan).
 
-### Several of the same project at once
+---
+
+## Several of the same project at once
 Knit the same pattern more than once at the same time, like a sweater for me and one for my partner.
 - Start another copy from an existing project: it shares the same pattern PDF (stored once, not twice) but has its own counters, sections, size, and notes.
 - A new copy starts from scratch, at row 0.
@@ -43,14 +59,111 @@ Knit the same pattern more than once at the same time, like a sweater for me and
 - Each copy can be for a different profile, so each gets its own size suggestion and highlighting.
 - In the project list, copies show as separate projects, kept next to each other.
 
-## Integrations
-- Ravelry: load projects and patterns from your Ravelry account.
+---
 
-## From the code reviews
+## Abbreviation cheat sheet and stitch guides
+A cheat sheet I can open while knitting that explains abbreviations. Tapping an abbreviation in it opens a page that walks me through how to work that stitch, step by step, with a picture for each step.
+
+### The cheat sheet
+- A button on the counter and pattern screens opens it as a panel, so I don't lose my place.
+- Each line shows the abbreviation, what it stands for, and a short meaning: "ssk · slip, slip, knit · decrease 1, leans left".
+- By default, show only the abbreviations this pattern actually uses, with a "show all" switch and a search box.
+- Search finds the words as well as the letters: "slip slip knit" finds ssk.
+- I can add my own abbreviations and notes, for stitches a designer made up.
+- Later: tap an abbreviation right in the PDF to open its entry (the viewer already knows where each word sits on the page).
+
+### "I know this one"
+- Mark stitches I've learned. They move to a smaller "Stitches I know" part of the list, so the main list gets shorter as I learn.
+- They stay visible and can still be tapped to open their entry and guide, in case I forget one.
+- I can unmark a stitch at any time.
+
+### Reading the pattern's own stitches
+- The pattern's own meanings always win over the built-in list (one designer's "M1" may be another's "M1L"). Mark which entries came from the pattern.
+- A pattern's own meanings stay with that pattern only: they never change the built-in list or any other pattern's cheat sheet.
+- Look for them everywhere a pattern puts them, not just under "Abbreviations": also "Special Stitches", "Techniques", "Stitch Guide", and chart keys. Made-up stitches like cables ("C4B", "2/2 LC", "T3F") and bobbles ("MB") are usually there, and they're the ones I'll need most.
+- Stitches with no built-in guide still show the pattern's own wording, with room for my photo or notes.
+- When the meaning is elsewhere ("DS: see Techniques, p. 4"), say which page, so I can jump straight there.
+- Count which abbreviations a pattern uses carefully: in "k to 2 sts before m, ssk, sm, k1, sm, k2tog", count ssk, sm, and k2tog, but not the "m" inside "sm".
+- When a row combines two entries ("k2tog tbl"), offer both entries.
+
+### Worked out once, then saved
+- All the cheat sheet work (reading the pattern's stitches and counting which ones it uses) happens once, when the pattern is first added. The result is saved with the pattern, so opening the cheat sheet later is instant and nothing is worked out again.
+- Copies of the same project share the pattern, so they share its cheat sheet too.
+- If the reader gets better in a later version of the app (`ANALYSIS_VERSION` in `pattern.js`), saved cheat sheets are worked out again, but my own edits are kept.
+
+### Fixing it by hand
+In case the reader gets something wrong, I can edit the cheat sheet myself:
+- Change an entry's meaning, or the page it points to.
+- Add an entry the reader missed, or remove one that doesn't belong.
+- Entries I've changed are marked, and each one has a "go back to the pattern's version" button.
+
+### Built-in list
+- The common abbreviations, including the ones that come up constantly: the markers (pm, sm, and rm), "sl1 wyif" and "sl1 wyib", "sk2p" and "s2kp", "inc" (could mean kfb or m1: check the pattern), and plain "M1" ("check your pattern: often means M1L").
+
+### The stitch guide page
+Opened by tapping an abbreviation in the cheat sheet.
+- Numbered steps, one action each ("Slip the next stitch knitwise"), each with a picture.
+- What the stitch does: how many stitches it adds or removes, and which way it leans.
+- Common mistakes, and how it should look when it's done right. The "done right" picture shows a few stitches of finished fabric, so the lean is plain to see (people mix up "left as I hold it" and "left on the finished piece").
+- Say when a step is different for flat or in-the-round knitting.
+- Easy to follow with yarn in both hands: big steps, one step per screen if I want, moved along by the page-turner pedal or large next and back buttons.
+- A back button straight to the cheat sheet. Closing the guide puts me back on the counter exactly where I was.
+- Works offline like the rest of the app: guides and pictures are part of the app's own files.
+
+### Knitting style
+- Set my style in settings: English (throwing) or continental (picking). It decides which version of each guide I see.
+- Each guide shows its style somewhere on the page, just in case.
+- Combination and Eastern-style knitters wrap their purls the other way, so their stitches sit turned and k2tog and ssk behave differently. Add a note on guides where this matters ("If you purl the other way, your stitches may sit turned").
+
+### Pictures: try both and keep whichever reads better
+- **Generated:** made when the guide is written, for example simple drawings of the needles and yarn with arrows. They all look the same, stay small, and are easy to redo.
+- **Provided:** my own photos or drawings, added for a stitch.
+- Each step can have either kind. While making a guide, show both side by side so I can choose, and keep the one I picked.
+- Write all the text and pictures ourselves: never copy them from patterns, books, or websites, which are copyrighted.
+
+### First guides
+- k, p, k2tog, ssk, m1l, m1r, and the German short-row double stitch (DS).
+- The double stitch guide has four parts: make it on the right side, make it on the wrong side, work it as one on a knit row, and work it as one on a purl row. Working it as one later is where holes happen.
+- yo can wait, but probably not long: the lace patterns in the folder will need it.
+- Before building, go through the patterns in the `Patterns` folder to find which other stitches they use.
+
+### Pattern lines to test with
+Put these in the test fixtures so the reader keeps handling them:
+- `C4B: sl 2 sts to cn, hold in back, k2, k2 from cn.` (a colon, not a dash or tab)
+- `DS (double stitch): see Techniques, p. 4.` (the meaning is on another page)
+- `M1 – make 1 (we use M1L throughout).` (the pattern's meaning beats the built-in "M1")
+- `k2tog tbl` in a row, when "k2tog" and "tbl" are defined separately
+- `RS: K to 2 sts before m, ssk, sm, k1, sm, k2tog, k to end.` (count ssk, sm, and k2tog, but not "m")
+
+---
+
+## "Where was I?" card
+When I open a project I haven't touched in a while, show a card before anything else with:
+- The section and row I'm on
+- My last note
+- What's coming next ("next decrease on row 18, repeat 3 of 6")
+
+---
+
+## AT THE SAME TIME helper
+Patterns often say to do two things "at the same time", like neck decreases while shaping the armholes. It's the trap every knitter falls into.
+- Two counters that run together, one for each instruction.
+- A gentle warning when both have something on the same row ("neck decrease AND armhole bind-off this row").
+
+---
+
+## Ravelry
+- Load projects and patterns from my Ravelry account.
+
+---
+
+## Code clean-up (from the code reviews)
 - Switch to ES modules and add `node --test` unit tests for the pure logic (migrate, counters, size regex)
 - Put every state change through one `commit()` entry point
 - Optionally include pattern PDFs in backups
 - Detect gauge from the pattern text to pre-fill the calculator
+
+---
 
 ## Done
 - Row counter
