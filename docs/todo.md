@@ -10,6 +10,7 @@ A running list of features and ideas, one section per feature. Add to it freely;
 5. [AT THE SAME TIME helper](#at-the-same-time-helper)
 6. [Ravelry](#ravelry)
 7. [Code clean-up (from the code reviews)](#code-clean-up-from-the-code-reviews)
+8. [Fixing mistakes in a pattern](#fixing-mistakes-in-a-pattern)
 
 ---
 
@@ -154,6 +155,11 @@ Patterns often say to do two things "at the same time", like neck decreases whil
 
 ## Ravelry
 - Load projects and patterns from my Ravelry account.
+
+---
+
+## Fixing mistakes in a pattern
+When a pattern has a typo the app can't work out (a list one number short, a wrong number, a swapped abbreviation), let me correct it: the right number is highlighted and used from then on. Plan: [corrections-plan.md](corrections-plan.md). I review it with the checklist at the end of that plan before it's done.
 
 ---
 

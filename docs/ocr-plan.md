@@ -156,7 +156,7 @@ When an **OCR'd** pattern is attached (or re-analyzed and found to be OCR'd for 
 - **Status:** unsure rows first and highlighted; confirmed rows collapse.
 - **A way to add a missing list:** "Add a size list on this page". The user types the numbers, then taps the place on the page it belongs to. This is the manual fallback when OCR missed a list.
 
-**Saving fixes:**
+**Saving fixes:** use the same `pattern.fixes` list, 'find it again' rule, and page-picture code as `docs/corrections-plan.md` (whichever is built first makes them).
 - Store them on the project, in `pattern.fixes = [{ page, start, end, text, confirmed: true }]` (character range in that page's text) or, for added lists, `{ page, x, y, w, h, entries: [...] }`.
 - Fixes are small, so they live with the project in localStorage and are included in backups.
 - Handle the new field in `normalizeProject()`. Patterns are currently stored as raw objects, so add a small normalizer for `pattern.fixes` and `pattern.ocr` that drops anything malformed.

@@ -20,3 +20,4 @@ A personal knitting PWA (row counter + PDF pattern viewer). Vanilla JS with no b
 
 ## Planned work
 - Scanned patterns (OCR on the PC, flags, and a "check the numbers" screen): follow `docs/ocr-plan.md` step by step.
+- Fixing mistakes in a pattern (correct a number or a list, pin notes): follow `docs/corrections-plan.md`. The owner reviews it with its checklist before it counts as done.
