@@ -5,7 +5,13 @@ A personal knitting PWA (row counter + PDF pattern viewer). Vanilla JS with no b
 ## Every change
 - Add or update tests in `tests/` for every new feature or fix (see tests/README.md). Pure logic goes in a DOM-free file like `sizes.js` with unit tests; UI gets a browser test.
 - Run `node tests/run.mjs` before saying a change is done, and before any commit. All checks must pass.
+- If part of a change can only be checked on a real iPad or Android phone (share sheets, file pickers, older Safari, touch), add it to `docs/device-checks.md` and tell the user.
 - When a real pattern is handled wrongly, copy the problem line into a fixture (`tests/fixtures/make-fixtures.mjs`) or a unit test, so it stays fixed.
+
+## Personal testing checklist (per feature)
+- For each new feature, keep a running list of things for the user to check during their own testing and review, in `docs/review-checklist.md` inside that feature's branch and worktree folder.
+- Add to it as you go (what changed, where to look, what should happen, and edge cases worth poking at), and tell the user when you add items.
+- Never commit it: `docs/review-checklist.md` is in `.gitignore`. Since ignored files aren't copied into a new worktree, start a fresh one for each feature.
 
 ## Things that break easily
 - **No regex lookbehind** (`(?<=` / `(?<!`) anywhere: it's a syntax error on iPad Safari before 16.4 and would break the whole file.

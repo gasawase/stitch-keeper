@@ -10,6 +10,46 @@ A running list of features and ideas, one section per feature. Add to it freely;
 5. [AT THE SAME TIME helper](#at-the-same-time-helper)
 6. [Ravelry](#ravelry)
 7. [Code clean-up (from the code reviews)](#code-clean-up-from-the-code-reviews)
+8. [Fixes from Android testing](#fixes-from-android-testing)
+9. [Setting up a project: size first, tutorial, and Start knitting](#setting-up-a-project-size-first-tutorial-and-start-knitting)
+10. [The highlight bar and the row counter work together](#the-highlight-bar-and-the-row-counter-work-together)
+11. [Find the sections on import](#find-the-sections-on-import)
+12. [Gauge check](#gauge-check)
+
+---
+
+## Fixes from Android testing
+From testing on an Android phone, 2 December 2026. The cause is noted where it's known.
+- **The bar can't be dragged past its page.** Dragging it is limited to the page it's on, so it can't leave the cover page (only +1 row or press-and-hold moves it on). Cause: `moveBarDrag` in `pattern.js` keeps the bar inside its own page. Fix: let it move to the page under the finger, and scroll when it nears the edge.
+- **"Fade other sizes" fades the K or P too**, as in `K21(21)23(23)25(27)31(31)33`. Only the other sizes' numbers should fade. Seen in the October Pullover (`Patterns/ENG_Ozetta_OctoberPullover.pdf`). Likely cause: the fade boxes are placed by measuring the text in Helvetica, not the PDF's own font, so they can spill onto the letter. Copy the line into a test fixture when fixing it.
+- **Pinch to zoom jumps off-center** while pinching, then snaps back when you lift your fingers. Cause: the zoom preview scales the whole scrolling area and moves its center with every finger movement. Fix: keep the spot between your fingers still, both while pinching and after the pages redraw.
+- **Adding a file that isn't a project seems to do nothing.** The app does say "That file isn't a Stitch Keeper project", but the message is hidden behind the ⋯ menu, which stays open. The same goes for any message shown while a dialog is open (Restore from backup, too). Fix: show the message on top of the open dialog.
+- **The message after sending is a circle and cuts off its text** ("Saved as … (look in Downloads)"), and in "The file is ready. Share", the Share button isn't centered. Cause: the message is fully rounded (`border-radius: 999px`), which only suits one line of text. Fix: less rounding when it wraps, and center its text and button.
+
+---
+
+## Setting up a project: size first, tutorial, and Start knitting
+- Ask for the size on the first page when setting up a project. If no size is set when a PDF is added, ask for it then, in a pop-up.
+- A first-time tutorial: notes with dotted lines and arrows pointing at each part of the screen, especially when adding a PDF and setting up the first project. It has a "Skip tutorial" button, and a switch in settings turns the tutorials on or off.
+- A **Start knitting** button on the project's main page (with Row, Counters, Pattern, Notes, and so on).
+
+---
+
+## The highlight bar and the row counter work together
+- **Repeats:** when a repeat ends (like the 4-round repeat in the October Pullover's yoke), the bar should jump back to the first row of the repeat, not carry on down the page.
+- **The bar sets the row:** after I move the bar to where I am in the pattern, work out which row that is and update the row counter, so the two always agree.
+- Make it clear what "Row" counts. Right now it's the rows in the current section (each section has its own row count, counters, and bar); repeat counters show which row of the repeat I'm on.
+
+---
+
+## Find the sections on import
+When a PDF is added, try to find its sections (Yoke, Body, Sleeves, and so on) and how many rows each has, and set them up. I can still edit, add, or remove sections afterwards. This builds on the pattern reading in `sizes.js` and the pattern audit.
+
+---
+
+## Gauge check
+- Enter my gauge and compare it with the pattern's (the app already reads the pattern's gauge when it has one). Say how they differ and suggest what to do: change needle size, or knit a different size.
+- Later: take a photo of my gauge swatch with a ruler or tape measure under it for scale, and have the app count the stitches and rows. Later still, a coin could stand in for the ruler, but it would need to know coins from many countries.
 
 ---
 

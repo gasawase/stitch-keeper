@@ -2,6 +2,8 @@
 
 Automated tests for Stitch Keeper. Run them after every change, and add tests for every new feature.
 
+Some things can only be checked on a real iPad or Android phone (share sheets, file pickers, and older Safari). Those are listed in [docs/device-checks.md](../docs/device-checks.md).
+
 ## Running
 
 ```
