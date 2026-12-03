@@ -44,3 +44,16 @@ Added December 2026. Saved patterns are read again the first time they're opened
 ### Android (Chrome)
 
 - [ ] **HARVEST's 19 sizes** in the size dialog on the phone, portrait: they fit or scroll, and Save can be reached.
+
+## Erase all data
+
+Added December 2026 (⋯ → Start over → Erase all data…).
+
+### iPad (home-screen app)
+
+- [ ] Erase all data: the "Erase all data?" dialog fits on the screen, Cancel changes nothing, and **Erase everything** reloads the app to an empty project list.
+- [ ] After erasing, close and reopen the app: it's still empty, opens with no internet, and attaching a PDF works.
+
+### Android (Chrome or the installed app)
+
+- [ ] Same as the iPad: Cancel changes nothing, and **Erase everything** reloads to an empty list.
