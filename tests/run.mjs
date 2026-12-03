@@ -8,6 +8,7 @@
  *   node tests/run.mjs --verbose    print every check, not just failures
  *
  * Unit tests (tests/unit/*.test.mjs) run with Node's built-in test runner.
+ * Python tests for the PC tools (tools/test_*.py) run too, if Python 3.10+ is installed.
  * Browser tests (tests/browser/*.test.js) run inside the real app in headless Edge/Chrome,
  * each file in a fresh, empty browser profile. See tests/README.md for how to write them.
  * Set BROWSER=/path/to/chrome to choose the browser.
@@ -49,6 +50,41 @@ if (unitFiles.length) {
     failed++; failures.push('unit: runner error'); console.log(res.stdout + res.stderr);
   }
   if (!VERBOSE) console.log(dim(`  ${passed} passed`));
+}
+
+/* ---------- Python tests (tools/test_*.py), only if Python 3.10+ is installed ---------- */
+
+const pyFiles = readdirSync(join(ROOT, 'tools')).filter((f) => /^test_.*\.py$/.test(f) && (f.includes(filter) || 'python'.includes(filter)));
+if (pyFiles.length) {
+  console.log('Python tests (tools)');
+  const python = ['python', 'python3', 'py'].find((exe) =>
+    spawnSync(exe, ['-c', 'import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)']).status === 0);
+  if (!python) {
+    skipped++;
+    console.log(yellow('  - ') + 'Python 3.10+ not found, so the OCR tool tests were not run' + dim(' (skipped)'));
+  } else {
+    let good = 0;
+    for (const f of pyFiles) {
+      const res = spawnSync(python, ['-m', 'unittest', '-v', f.replace(/\.py$/, '')], { cwd: join(ROOT, 'tools'), encoding: 'utf8' });
+      const out = (res.stdout || '') + (res.stderr || '');
+      let seen = 0;
+      for (const line of out.split(/\r?\n/)) {
+        // "test_name (test_file.Class) ... ok"  (Python 3.11+ adds ".test_name" inside the brackets)
+        const m = line.match(/^(\w+) \(([\w.]+)\) \.\.\. (ok|FAIL|ERROR|skipped.*)$/);
+        if (!m) continue;
+        seen++;
+        const name = `${m[2].split('.').filter((p) => p !== m[1]).pop()}.${m[1]}`;
+        if (m[3] === 'ok') { passed++; good++; if (VERBOSE) console.log(green('  ✓ ') + name); }
+        else if (m[3].startsWith('skipped')) { skipped++; console.log(yellow('  - ') + name + dim(' (skipped)')); }
+        else { failed++; failures.push(`python: ${name}`); console.log(red('  ✗ ') + name); }
+      }
+      if (res.status !== 0) {
+        if (!seen) { failed++; failures.push(`python: ${f} did not run`); }
+        console.log(dim(out.split(/\r?\n/).filter((l) => !/ \.\.\. ok$/.test(l)).join('\n')));
+      }
+    }
+    if (!VERBOSE) console.log(dim(`  ${good} passed`));
+  }
 }
 
 /* ---------- A small static web server for the app ---------- */
