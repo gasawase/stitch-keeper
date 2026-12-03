@@ -154,6 +154,22 @@ const fixtures = {
       ...filler(1, 20),
     ]],
   },
+  // The PC tool run on a PDF that already had text: its reading says no page was read. Not a scan. 5 sizes.
+  'ocrd-text.pdf': {
+    producer: 'pikepdf 10.13.0',
+    pages: [[
+      'FIXTURE TEXT PULLOVER (made-up test pattern)',
+      'Sizes XS (S) M (L) XL',
+      'Cast on 80 (88) 96 (104) 112 sts.',
+      'Work 10 (12) 14 (16) 18 rows.',
+      'Knit 20 (22) 24 (26) 28 sts.',
+      ...filler(1, 20),
+    ]],
+    attachments: { 'stitch-keeper-ocr.json': JSON.stringify({
+      version: 1, tool: 'ocr_pattern.py', engine: 'tesseract 5.4.0 / ocrmypdf 16.13.0', created: '2026-12-03T15:52:32Z', avg_conf: null,
+      pages: [{ page: 1, source: 'text', words: 0, avg_conf: null, picture_words: [], unsure: [], all_words: [] }],
+    }) },
+  },
   // OCRmyPDF's output with guesses to ask about: "%" may be ½, ¼, or ¾, and "1l2" may be 112 or 1/2. 5 sizes.
   'ocrd-guess.pdf': {
     producer: 'ocrmypdf 16.4.2 / Tesseract OCR-hOCR 5.4.0',

@@ -527,4 +527,9 @@ She likes the picture above what was read, and that the marks are honest about g
 
 - William #7: a reading received in a project file is marked `fromFile` in its summary (normalizeScanSummary keeps it). The reminder adds "The reading came with the project file, from another device." and a **Read it again here** button. Reading it here clears the mark. Browser test in 13.
 
+**Found in use (2026-12-03): the PC tool run on a PDF that isn't a scan.** The October Pullover already has text, so OCRmyPDF skipped every page, and the report said "Couldn't tell how many sizes this pattern has". Its copy, attached in the app, was also called "read from a scan".
+- The tool now stops when every page already has text (`pages_without_text()`), says the PDF isn't a scan and should be attached as it is, and makes no new PDF (`--redo-ocr` still forces a read). When only some pages were read, the report says sizes aren't worked out here instead of "Couldn't tell".
+- `scanReadingInPdf()` ignores an attached reading with no page read (`source: 'ocr'`), so such a PDF is an ordinary one.
+- Tests: `NotAScan` (Python), and the made-up fixture `ocrd-text.pdf` in browser test 14. A real run on the October PDF gave the new message.
+
 **Fix order done (items 1 to 8).** Left for later, not started: split pattern.js, a shared JS/Python fixture, SHA-256 hashes of the Tesseract files (William #6), the readScan race, and shorter strings in checks.

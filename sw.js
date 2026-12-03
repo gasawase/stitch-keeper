@@ -1,6 +1,6 @@
 // Caches the app's files so it opens and works with no internet connection.
 // Change CACHE_VERSION whenever you change an app file so phones get the update.
-const CACHE_VERSION = 'stitch-keeper-v14';
+const CACHE_VERSION = 'stitch-keeper-v15';
 // The scan reader (lib/tesseract, about 7 MB per device) isn't in APP_FILES: it's downloaded the first
 // time a scan is read, then kept in its own cache, which app updates don't clear. Change this name
 // only when the files in lib/tesseract change.

@@ -506,6 +506,12 @@ def build_json(page_entries, engine, created=None):
 # An existing text layer that looks garbled (then OCR is redone)
 # ---------------------------------------------------------------------------
 
+def pages_without_text(texts):
+    """The page numbers (from 1) whose text layer is missing or too thin to be the page's
+    words: the pages a scan reader is needed for."""
+    return [n for n, t in enumerate(texts, 1) if len(re.sub(r"\s", "", t)) < 20]
+
+
 def text_looks_garbled(text):
     """True if a page's text layer looks like junk rather than words."""
     tokens = text.split()
@@ -754,6 +760,10 @@ def print_report(pages, sizes, lists, entries):
         print(f"Words found in photos (kept, but not flagged or counted): {in_photos}")
     if sizes:
         print(f"Sizes in this pattern (from its size lists): {sizes}")
+    elif len(ocrd) < len(pages):
+        # the pages that kept their own text aren't looked at here; the app reads them itself
+        print("Sizes weren't worked out here: only the pages read with OCR are looked at, and "
+              "Stitch Keeper reads the others' text itself.")
     else:
         print("Couldn't tell how many sizes this pattern has (too few size lists found).")
     print()
@@ -810,11 +820,18 @@ def main():
     with tempfile.TemporaryDirectory(prefix="stitch-keeper-ocr-", ignore_cleanup_errors=True) as work:
         redo = args.redo_ocr
         if not redo:
-            bad = [n for n, t in enumerate(page_texts(gs, src, work), 1) if text_looks_garbled(t)]
+            texts = page_texts(gs, src, work)
+            bad = [n for n, t in enumerate(texts, 1) if text_looks_garbled(t)]
             if bad:
                 print(f"The PDF already has text, but it looks garbled (page {', '.join(map(str, bad))}). "
                       "Redoing the OCR.")
                 redo = True
+            elif texts and not pages_without_text(texts):
+                # Not a scan: nothing to read, so no new PDF (and no report saying no sizes were found).
+                print(f"{src.name} already has its own text on every page, so it isn't a scan and doesn't need "
+                      "this tool.\nAttach it in Stitch Keeper as it is: its sizes and numbers are read straight "
+                      "from it.\n(To read it with OCR anyway, run this again with --redo-ocr.)")
+                return
         print(f"Reading {src.name} with OCR (this can take a minute per page) ...")
         code = run_ocrmypdf(src, dst, redo, work)
         if code != 0:

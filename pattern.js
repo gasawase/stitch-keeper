@@ -1100,7 +1100,8 @@ async function scanReadingInPdf(doc) {
       const reading = ocrCleanReading(JSON.parse(new TextDecoder().decode(file.content)));
       if (reading) {
         reading.pages = reading.pages.slice(0, doc.numPages);
-        return reading;
+        // the PC tool run on a PDF with text of its own reads nothing: then it's not a scan
+        return reading.pages.some((pg) => pg.source === 'ocr') ? reading : null;
       }
     }
   } catch (err) {

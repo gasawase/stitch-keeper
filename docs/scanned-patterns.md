@@ -19,6 +19,7 @@ There are two ways. Pick either one.
 - It straightens the pages, cleans them too if unpaper is installed, and adds a hidden text layer. It also attaches its reading (`stitch-keeper-ocr.json`) inside the new PDF.
 - The result goes in the `Patterns` folder as "<name> (OCR).pdf". Attach that one in the app: it's recognized and needs no reading of its own.
 - It prints a report of the places worth checking.
+- **Only for scans.** A PDF that already has its own text on every page (most patterns you download) doesn't need it: the tool says so and makes no new PDF. Attach the original in the app. If you do attach a copy the tool made of such a PDF, the app treats it as an ordinary PDF, not a scan.
 - **It never overwrites anything.** Your original PDF is left alone. A second run is saved as "(OCR 2)". With `-o`, it refuses a file that's already there unless you add `--force`.
 - Options: `-o OUTPUT.pdf` (where to save), `--force`, `--open` (open it when done), and `--redo-ocr` (replace a text layer the PDF already has; this happens by itself if that text looks garbled).
 - What to install is listed at the top of `tools/ocr_pattern.py`: Python, OCRmyPDF, Tesseract, and Ghostscript. Keep Ghostscript at 10.03.1 or newer; the tool warns you if it's older.

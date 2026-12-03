@@ -372,6 +372,23 @@ class FindUnpaper(unittest.TestCase):
             self.assertIsNone(ocr.find_unpaper())
 
 
+class NotAScan(unittest.TestCase):
+    def test_pages_without_text(self):
+        self.assertEqual(ocr.pages_without_text(["Sizes XS (S) M (L) XL\nCast on 80 (88) 96 sts.", "  \n ", ""]), [2, 3])
+        self.assertEqual(ocr.pages_without_text(["Gauge 18 sts and 28 rows = 4 in."] * 3), [], "every page has text")
+
+    def test_a_pdf_with_text_is_left_alone(self):
+        with tempfile.TemporaryDirectory() as d:
+            src = Path(d) / "sweater.pdf"
+            src.write_bytes(b"%PDF")
+            out = Path(d) / "out.pdf"
+            with mock.patch.object(sys, "argv", ["ocr_pattern.py", str(src), "-o", str(out)]),                     mock.patch.object(ocr, "check_requirements", return_value=("tesseract", "gs")),                     mock.patch.object(ocr, "engine_versions", return_value="t"),                     mock.patch.object(ocr, "warn_old_ghostscript"),                     mock.patch.object(ocr, "page_texts", return_value=["Sizes XS (S) M (L) XL. Cast on 80 (88) 96 sts."] * 2),                     mock.patch.object(ocr, "run_ocrmypdf") as run,                     mock.patch("builtins.print") as said:
+                ocr.main()
+            run.assert_not_called()
+            self.assertFalse(out.exists(), "no new PDF")
+            self.assertIn("isn't a scan", " ".join(str(c.args[0]) for c in said.call_args_list))
+
+
 class Hardening(unittest.TestCase):
     def test_ocrmypdf_command_keeps_files_from_being_options(self):
         cmd = ocr.ocrmypdf_command("-evil.pdf", "@out.pdf", redo=False, clean=False)

@@ -103,3 +103,14 @@ save();
 closePatternDoc();
 openPattern(plain.id);
 ok(await waitFor(() => current().pattern.fingerprint === realPrint, 10000) && current().pattern.sizes.join() === 'A,B', 'one with no fingerprint yet just gets it');
+
+// The PC tool run on a PDF that already had text (like the October Pullover): its reading says no
+// page was read, so it's an ordinary PDF: sizes from its own text, and no "read from a scan" note
+await newProject('Text PDF through the PC tool');
+await attach(await fixture('ocrd-text.pdf'));
+ok(await waitFor(() => current().pattern && current().pattern.analyzed === ANALYSIS_VERSION, 10000), 'it is attached');
+eq(current().pattern.sizes, ['XS', 'S', 'M', 'L', 'XL'], 'its sizes are read from its own text');
+ok(!current().pattern.ocr && !current().pattern.noText, 'it isn’t taken for a scan');
+ok(!(await getScanReading(current().id)), 'and no reading is stored');
+await wait(300);
+ok(q('#scan-notice').hidden, 'no "read from a scan" note');
