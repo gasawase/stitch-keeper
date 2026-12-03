@@ -936,6 +936,50 @@ $('#import-input').addEventListener('change', async (e) => {
   toast(`Backup restored (${count} project${count === 1 ? '' : 's'})`);
 });
 
+/* ---------- Erase all data ---------- */
+
+// Wipes every project, pattern PDF, and setting on this device. Only removes Stitch Keeper's own keys:
+// other apps on the same web address (e.g. a github.io site) keep theirs. Returns false if the PDFs
+// couldn't be cleared (everything else is still erased).
+async function eraseAllData() {
+  clearTimeout(notesTimer);
+  notesTimer = null;
+  closePatternDoc();
+  state = { version: SCHEMA_VERSION, projects: [] };
+  let pdfsCleared = true;
+  try {
+    await patternDb('readwrite', (store) => store.clear());
+  } catch (err) {
+    console.warn('Could not erase stored patterns', err);
+    pdfsCleared = false;
+  }
+  try {
+    const keys = [];
+    for (let i = 0; i < localStorage.length; i++) keys.push(localStorage.key(i));
+    keys.filter((k) => k && k.startsWith('stitch-keeper:')).forEach((k) => localStorage.removeItem(k));
+  } catch (err) {
+    console.warn('Could not erase saved data', err);
+  }
+  return pdfsCleared;
+}
+
+$('#erase-btn').addEventListener('click', () => {
+  $('#erase-backup').textContent = $('#last-backup').textContent + ' Save a backup file first if you might want your projects back.';
+  $('#erase-dialog').showModal();
+});
+
+$('#erase-confirm').addEventListener('click', async () => {
+  $('#erase-confirm').disabled = true;
+  const pdfsCleared = await eraseAllData();
+  if (!pdfsCleared) alert("Everything else was erased, but some pattern PDFs couldn't be. They'll be tidied up the next time the app opens.");
+  restartApp();
+});
+
+// A fresh start: reload so every setting goes back to how a new app starts.
+function restartApp() {
+  location.replace(location.pathname + location.search);
+}
+
 /* ---------- Project files (send one project, with its PDF, to another device) ---------- */
 
 // base64 <-> bytes using the browser's own (native) code: far less memory and time on a phone than

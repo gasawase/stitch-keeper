@@ -308,9 +308,26 @@
       <label class="btn wide file-btn">Add a project from a file…
         <input type="file" id="project-file-input" accept="application/json,text/plain,application/octet-stream,.json" hidden>
       </label>
+      <h2>Start over</h2>
+      <p class="hint">Erase every project, pattern PDF, and setting on this device, as if the app were new.</p>
+      <button type="button" class="btn wide danger" id="erase-btn">Erase all data…</button>
       <div class="dialog-actions">
         <span class="spacer"></span>
         <button type="button" class="btn" data-close>Close</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Erase everything (asks first) -->
+  <dialog id="erase-dialog" aria-labelledby="erase-title">
+    <div class="dialog-body">
+      <h2 id="erase-title">Erase all data?</h2>
+      <p>Are you sure? This wipes all data and settings on this device: every project, count, note, and pattern PDF. It can’t be undone.</p>
+      <p class="hint" id="erase-backup"></p>
+      <div class="dialog-actions">
+        <span class="spacer"></span>
+        <button type="button" class="btn" data-close autofocus>Cancel</button>
+        <button type="button" class="btn danger" id="erase-confirm">Erase everything</button>
       </div>
     </div>
   </dialog>
