@@ -173,3 +173,18 @@ test('a "Sizes … only" section that runs onto the next page still applies ther
   // the main size line doesn't carry over
   assert.equal(S.lastSectionNames('Sizes XS (S) M (L) XL (2XL) 3XL (4XL) 5XL', { ...nine, index: 2 }), null);
 });
+
+test('detectSizeInfo: older patterns’ ways of giving the sizes', () => {
+  assert.deepEqual(S.vintageSizeNames('To fit bust 32 (34, 36, 38) in. Actual measurement 34 (36, 38, 40) in.'), [['32 bust', '34 bust', '36 bust', '38 bust']]);
+  assert.deepEqual(S.vintageSizeNames('To fit chest 81 (86, 91) cm'), [['81 chest', '86 chest', '91 chest']]);
+  assert.deepEqual(S.vintageSizeNames('Directions are for size 12. Changes for sizes 14 and 16 are in parentheses.'), [['12', '14', '16']]);
+  assert.deepEqual(S.vintageSizeNames('Directions are given for the smallest size 10; changes for the larger sizes 12, 14 and 16 are in brackets.'), [['10', '12', '14', '16']]);
+  assert.deepEqual(S.vintageSizeNames('Knit to fit snugly.'), []);
+  const info = S.detectSizeInfo([
+    'Directions are for size 12. Changes for sizes 14 and 16 are in parentheses.\nCast on 88 (96, 104) sts. Work 10 (12, 14) rows. Knit 20 (22, 24) sts. Purl 3 (4, 5) rows.',
+  ]);
+  assert.deepEqual(info, { labels: ['12', '14', '16'], count: 3 }, 'and they become the size names');
+  const bust = S.detectSizeInfo(['To fit bust 32 (34, 36, 38) in\nCast on 88 (96, 104, 112) sts. Work 1 (2, 3, 4) rows. Knit 5 (6, 7, 8).']);
+  assert.deepEqual(bust.labels, ['32 bust', '34 bust', '36 bust', '38 bust']);
+});
+

@@ -13,8 +13,9 @@ function newId() {
 }
 
 // Version history: 1 = first release; 2 = undo steps stored as objects;
-// 3 = projects are split into sections (Yoke, Body, Sleeve 1, ...).
-const SCHEMA_VERSION = 3;
+// 3 = projects are split into sections (Yoke, Body, Sleeve 1, ...);
+// 4 = a read scan's numbers can be checked and fixed (pattern.checks).
+const SCHEMA_VERSION = 4;
 
 const num = (v, fallback = 0) => (Number.isFinite(v) ? v : fallback);
 const posIntOrNull = (v) => (Number.isFinite(v) && v > 0 ? Math.floor(v) : null);
@@ -58,14 +59,68 @@ function normalizePattern(pat) {
   const sizes = Array.isArray(pat.sizes) && pat.sizes.length >= 2 && pat.sizes.length <= 15 && pat.sizes.every((x) => typeof x === 'string' && x.length <= 30)
     ? pat.sizes : null;
   const gauge = normalizeGauge(pat.gauge);
+  const pages = Math.max(1, Math.floor(num(pat.pages, 1)));
   return {
     name: typeof pat.name === 'string' && pat.name ? pat.name.slice(0, 200) : 'Pattern',
-    pages: Math.max(1, Math.floor(num(pat.pages, 1))),
+    pages,
     analyzed: num(pat.analyzed),
     noText: !!pat.noText,
     sizes,
     sizeCount: count >= 2 && count <= 15 ? count : null,
     gauge: gauge && Number.isFinite(pat.gauge.sts) ? { ...gauge, sts: pat.gauge.sts } : gauge,
+    ocr: normalizeScanSummary(pat.ocr),
+    checks: normalizeScanChecks(pat.checks).filter((c) => c.page <= pages), // none past the last page
+    // which PDF its details came from (size:start of SHA-256), to notice a different one
+    fingerprint: typeof pat.fingerprint === 'string' && /^\d{1,12}:[0-9a-f]{24}$/.test(pat.fingerprint) ? pat.fingerprint : '',
+  };
+}
+
+// Places in a read scan you've checked against the page ("check the numbers"): where (the page,
+// counted from 1, and a box in fractions of it), what was read there (at: its place in the page's
+// text), and what it should say instead, or null if it was right. added: a list you typed in.
+const MAX_SCAN_CHECKS = 1000;
+function normalizeScanChecks(checks) {
+  if (!Array.isArray(checks)) return [];
+  const frac = (v) => Number.isFinite(v) && v >= 0 && v <= 1;
+  const out = [];
+  for (const c of checks.slice(0, MAX_SCAN_CHECKS)) {
+    if (!c || typeof c !== 'object' || typeof c.read !== 'string' || ![c.x, c.y, c.w, c.h].every(frac)) continue;
+    if (c.added === true) {
+      // a size list the reader missed, typed in and placed on the page by you
+      const typed = typeof c.fixed === 'string' ? c.fixed.trim().slice(0, 200) : '';
+      if (typed) out.push({ page: Math.max(1, Math.floor(num(c.page, 1))), x: c.x, y: c.y, w: Math.min(c.w, 1 - c.x), h: Math.min(c.h, 1 - c.y), at: 0, read: '', fixed: typed, added: true });
+      continue;
+    }
+    if (!c.read) continue;
+    out.push({
+      page: Math.max(1, Math.floor(num(c.page, 1))),
+      x: c.x, y: c.y, w: Math.min(c.w, 1 - c.x), h: Math.min(c.h, 1 - c.y),
+      at: Math.max(0, Math.floor(num(c.at))),
+      read: c.read.slice(0, 200),
+      fixed: typeof c.fixed === 'string' && c.fixed.trim() ? c.fixed.trim().slice(0, 200) : null,
+      // which reading it was made against, and what's around it, so a changed reading is noticed
+      ...(typeof c.basis === 'string' && c.basis ? { basis: c.basis.slice(0, 140) } : {}),
+      ...(c.look === true ? { look: true } : {}),
+      ...(c.later === true ? { later: true } : {}),
+      ...(c.ignore === true ? { ignore: true } : {}),
+      ...(typeof c.before === 'string' && typeof c.after === 'string' ? { before: c.before.slice(0, 20), after: c.after.slice(0, 20) } : {}),
+    });
+  }
+  return out;
+}
+
+// A short summary of the scan reading (the reading itself is stored next to the PDF), or null.
+function normalizeScanSummary(ocr) {
+  if (!ocr || typeof ocr !== 'object' || Array.isArray(ocr)) return null;
+  const text = (v, max) => (typeof v === 'string' ? v.slice(0, max) : '');
+  const avg = num(ocr.avgConf, NaN);
+  return {
+    engine: text(ocr.engine, 100),
+    created: text(ocr.created, 30),
+    avgConf: avg >= 0 && avg <= 100 ? avg : null,
+    unsure: Math.max(0, Math.floor(num(ocr.unsure))),
+    seen: ocr.seen === true, // the "check the numbers" notice was closed
+    fromFile: ocr.fromFile === true, // the reading came with a project file
   };
 }
 
@@ -151,7 +206,8 @@ function migrate(data) {
   const projects = [];
   for (const raw of data.projects) {
     if (!raw || typeof raw !== 'object') continue;
-    let id = typeof raw.id === 'string' && raw.id ? raw.id : newId();
+    // An id like "ocr:…" would share a storage key with another project's scan reading (pattern.js).
+    let id = typeof raw.id === 'string' && raw.id && !raw.id.startsWith(SCAN_KEY_PREFIX) ? raw.id : newId();
     if (seen.has(id)) id = newId();
     seen.add(id);
     projects.push(normalizeProject(raw, id));
@@ -950,14 +1006,18 @@ async function base64ToBuffer(b64) {
 async function projectBundle(p) {
   if (p.id === currentId) flushNotes();
   storeSection(p);
-  let pdf = null;
+  let pdf = null, reading = null;
   if (p.pattern) {
     try {
       const file = await getPatternFile(p.id);
       if (file && file.data) pdf = { name: file.name, base64: await bufferToBase64(file.data) };
     } catch (err) { console.warn('Could not read the pattern', err); }
+    // A scanned pattern's reading goes too, so the other device doesn't have to read it again.
+    if (pdf && p.pattern.ocr) {
+      try { reading = (await getScanReading(p.id)) || null; } catch (err) { console.warn('Could not read the scan reading', err); }
+    }
   }
-  return makeBundle(p, pdf, SCHEMA_VERSION);
+  return makeBundle(p, pdf, SCHEMA_VERSION, Date.now(), reading);
 }
 
 // Packs a project (and its PDF) into a file, then shares or downloads it. btn shows that it's busy.
@@ -1053,11 +1113,15 @@ function askReplace(here, incoming, exported) {
   });
 }
 
-// Stores (or removes) a project's PDF; returns false, after telling the user, if it couldn't.
-async function storePdf(id, pdf) {
+// Stores (or removes) a project's PDF, and its scan reading if it has one; returns false, after telling
+// the user, if it couldn't.
+async function storePdf(id, pdf, reading = null) {
   try {
-    if (pdf) await putPatternFile(id, { name: pdf.name, data: pdf.data });
-    else await deletePatternFile(id);
+    if (pdf) {
+      await putPatternFile(id, { name: pdf.name, data: pdf.data }, reading);
+    } else {
+      await deletePatternFile(id);
+    }
     return true;
   } catch (err) {
     toast(err && err.name === 'QuotaExceededError'
@@ -1095,11 +1159,19 @@ async function importProjectFile(doc) {
     }
     bundle.pdf = null; // let the big base64 text go
   }
+  // A scanned PDF's reading: checked, and its summary worked out again here, not taken from the file.
+  const reading = pdf && p.pattern ? ocrCleanReading(bundle.ocr) : null;
+  bundle.ocr = null;
   if (!pdf) p.pattern = null;
-  else if (p.pattern) p.pattern.analyzed = 0; // re-read sizes and gauge from the PDF itself, not the file's word for it
+  else if (p.pattern) {
+    p.pattern.analyzed = 0; // re-read sizes and gauge from the PDF itself (or its reading), not the file's word for it
+    // fromFile: the reading was made on another device, so the reminder says so (a crafted file
+    // could carry a plausible wrong reading)
+    p.pattern.ocr = reading ? { ...scanSummary(reading), fromFile: true } : null;
+  }
 
   let index = state.projects.findIndex((x) => x.id === p.id);
-  let old = null, oldPdf = null;
+  let old = null, oldPdf = null, oldReading = null;
   if (index >= 0) {
     const here = state.projects[index];
     if (here.id === currentId) flushNotes();
@@ -1113,12 +1185,13 @@ async function importProjectFile(doc) {
     } else {
       old = here;
       try { oldPdf = (await getPatternFile(here.id)) || null; } catch (err) { oldPdf = null; }
+      try { oldReading = (await getScanReading(here.id)) || null; } catch (err) { oldReading = null; }
       try { localStorage.setItem('stitch-keeper:before-import', JSON.stringify(here)); } catch (err) { /* no room; Undo still works */ }
     }
   }
 
   if (viewer.projectId === p.id) closePatternDoc();
-  if (!(await storePdf(p.id, pdf))) return false;
+  if (!(await storePdf(p.id, pdf, reading))) return false;
   // Dated when the file was made, so if it's sent again unchanged, the next replace question shows no warning,
   // and counting here afterwards shows as newer.
   p.updated = bundle.exported || Date.now();
@@ -1126,13 +1199,13 @@ async function importProjectFile(doc) {
   if (!save()) {
     // Put things back the way they were.
     if (index >= 0) state.projects[index] = old; else state.projects.pop();
-    await storePdf(p.id, index >= 0 ? oldPdf : null);
+    await storePdf(p.id, index >= 0 ? oldPdf : null, index >= 0 ? oldReading : null);
     return false;
   }
   if ($('#menu-dialog').open) $('#menu-dialog').close();
   openProject(p.id);
   if (old) {
-    toast(`“${p.name}” replaced`, { action: 'Undo', run: () => undoImport(old, oldPdf) });
+    toast(`“${p.name}” replaced`, { action: 'Undo', run: () => undoImport(old, oldPdf, oldReading) });
   } else {
     toast(`“${p.name}” added`);
   }
@@ -1140,11 +1213,11 @@ async function importProjectFile(doc) {
 }
 
 // Brings back the copy a project file replaced.
-async function undoImport(old, oldPdf) {
+async function undoImport(old, oldPdf, oldReading = null) {
   const index = state.projects.findIndex((x) => x.id === old.id);
   if (index < 0) return;
   if (viewer.projectId === old.id) closePatternDoc();
-  if (!(await storePdf(old.id, oldPdf))) return;
+  if (!(await storePdf(old.id, oldPdf, oldReading))) return;
   const replaced = state.projects[index];
   state.projects[index] = old;
   if (!save()) { state.projects[index] = replaced; return; }

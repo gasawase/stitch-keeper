@@ -7,10 +7,11 @@
  *
  * {
  *   "format": "stitch-keeper-project", "version": 1,
- *   "schema": 3,                 // SCHEMA_VERSION of the app that made it (migrate() upgrades the project)
+ *   "schema": 4,                 // SCHEMA_VERSION of the app that made it (migrate() upgrades the project)
  *   "exported": 1764547200000,
  *   "project": { ... },          // as saved in localStorage, without undo steps
- *   "pdf": { "name": "Hat.pdf", "data": "<base64>" } or null
+ *   "ocr": { ... } or null,      // a scanned PDF's reading (ocr.js's JSON); only with a pdf. Checked with ocrCleanReading()
+ *   "pdf": { "name": "Hat.pdf", "data": "<base64>" } or null   (always last: see bundleParts)
  * }
  */
 
@@ -35,7 +36,8 @@ function base64ToBytes(b64) {
 
 // project: the saved project (its active section already stored).
 // pdf: { name, base64 } (the app encodes it natively, see app.js), { name, data: ArrayBuffer }, or null.
-function makeBundle(project, pdf, schema, now = Date.now()) {
+// ocr: the PDF's scan reading, or null.
+function makeBundle(project, pdf, schema, now = Date.now(), ocr = null) {
   let pdfPart = null;
   if (pdf && (pdf.base64 || pdf.data)) {
     pdfPart = { name: String(pdf.name || 'pattern.pdf'), data: pdf.base64 || bytesToBase64(pdf.data) };
@@ -46,6 +48,7 @@ function makeBundle(project, pdf, schema, now = Date.now()) {
     schema,
     exported: now,
     project: { ...project, history: [] }, // undo steps aren't needed and only make the file bigger
+    ocr: pdfPart && ocr ? ocr : null,
     pdf: pdfPart,
   };
 }
@@ -65,7 +68,7 @@ function isBundle(doc) {
 
 const BASE64_RE = /^[A-Za-z0-9+/]*={0,2}$/;
 
-// Checks a parsed project file. Returns { schema, exported, project, pdf: { name, base64 } | null }; the app
+// Checks a parsed project file. Returns { schema, exported, project, ocr, pdf: { name, base64 } | null }; the app
 // decodes the base64 itself (natively, which is much lighter than base64ToBytes on a phone).
 // Throws an Error whose message can be shown to the user.
 function readBundle(doc) {
@@ -83,9 +86,13 @@ function readBundle(doc) {
     if (b64.length % 4 !== 0 || !BASE64_RE.test(b64)) throw new Error('This project file is damaged (its pattern can’t be read).');
     // Every PDF starts with "%PDF-", which is "JVBERi" in base64.
     if (!b64.startsWith('JVBERi')) throw new Error('This project file is damaged (its pattern isn’t a PDF).');
-    pdf = { name: typeof doc.pdf.name === 'string' && doc.pdf.name ? doc.pdf.name : 'pattern.pdf', base64: b64 };
+    // the name is only shown, but keep it a sane length (a crafted file could send megabytes)
+    const name = typeof doc.pdf.name === 'string' ? doc.pdf.name.trim().slice(0, 200) : '';
+    pdf = { name: name || 'pattern.pdf', base64: b64 };
   }
-  return { schema: Number.isFinite(doc.schema) ? doc.schema : 1, exported: Number.isFinite(doc.exported) ? doc.exported : null, project: doc.project, pdf };
+  // The reading isn't checked here (ocr.js's ocrCleanReading does that); it only counts with its PDF.
+  const ocr = pdf && doc.ocr && typeof doc.ocr === 'object' ? doc.ocr : null;
+  return { schema: Number.isFinite(doc.schema) ? doc.schema : 1, exported: Number.isFinite(doc.exported) ? doc.exported : null, project: doc.project, ocr, pdf };
 }
 
 // Where a project is up to, for comparing two copies: "Yoke, row 42 of 60" (or "Row 12" with one "Main" section).

@@ -103,6 +103,7 @@
       </button>
       <button class="icon-btn" id="pattern-settings-btn" aria-label="Highlight bar settings">⋯</button>
     </header>
+    <div id="scan-notice" class="scan-notice" role="status" hidden></div>
     <div id="pages" class="pages"></div>
     <aside class="pattern-side">
     <div id="pattern-counters" class="pattern-counters" aria-label="Counters"></div>
@@ -128,6 +129,7 @@
         <label class="toggle"><input type="radio" name="dir" value="up"> <span>Up — charts (read bottom to top)</span></label>
       </fieldset>
       <button type="button" class="btn" id="viewer-size-btn">Your size…</button>
+      <button type="button" class="btn" id="viewer-check-btn" hidden>Check the scanned numbers…</button>
       <label class="toggle">
         <input type="checkbox" id="wake-toggle-viewer">
         <span>Keep screen on</span>
@@ -161,6 +163,7 @@
     <div class="dialog-body">
       <h2>Your size: <span id="number-value"></span></h2>
       <p class="number-quote" id="number-quote"></p>
+      <div class="number-scan" id="number-scan" hidden></div>
       <div class="number-actions" id="number-actions"></div>
       <div class="dialog-actions">
         <span class="spacer"></span>
@@ -174,6 +177,7 @@
     <form method="dialog" id="size-form">
       <h2>Your size</h2>
       <p class="hint" id="size-detected"></p>
+      <button type="button" class="btn small primary" id="size-read-scan" hidden>Read this scan</button>
       <div id="size-choices" class="size-choices"></div>
       <div id="size-manual" class="size-manual">
         <label>How many sizes does the pattern list?
@@ -315,9 +319,35 @@
     </div>
   </dialog>
 
+  <!-- Checking a read scan's numbers against the page -->
+  <dialog id="check-dialog" aria-labelledby="check-title">
+    <div class="dialog-body">
+      <div class="check-head">
+        <h2 id="check-title">Check the numbers</h2>
+        <span class="check-count" id="check-count" aria-live="polite"></span>
+        <button type="button" class="btn small" id="check-add-btn" title="Add a size list the reader missed">+ Missed list</button>
+        <button type="button" class="btn small primary" data-close>Done</button>
+      </div>
+      <p class="hint">Each piece of the page is shown above what was read from it. If they match, tap <strong>Looks right</strong>. If not, type what the page says and tap <strong>Save fix</strong>. Places the reader wasn’t sure of come first.</p>
+      <p class="hint">Blue on the pattern means the scan reader: a <span class="check-key box">box</span> where it wasn’t sure, an <span class="check-key line">underline</span> where it fixed something for you, and a <span class="check-key dot">dot</span> on a number not checked yet. Checking a place takes its blue marks away.</p>
+      <p class="check-all" id="check-all-done" hidden>✓ All checked. Your numbers no longer have blue dots.</p>
+      <ol class="check-list" id="check-list"></ol>
+      <form class="check-add" id="check-add-form">
+        <h3>A list the reader missed?</h3>
+        <p class="hint">Type it as the page has it, like 14 (16, 18, 20), then tap where it is on the pattern. Your size’s number from it is shown there.</p>
+        <div class="check-edit">
+          <input type="text" id="check-add-text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go" placeholder="14 (16, 18, 20)" aria-label="The list, as the page has it">
+          <button type="submit" class="btn small primary">Place on the page</button>
+        </div>
+        <ul class="check-added" id="check-added"></ul>
+      </form>
+    </div>
+  </dialog>
+
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
   <script src="sizes.js"></script>
+  <script src="ocr.js"></script>
   <script src="transfer.js"></script>
   <script src="pattern.js"></script>
   <script src="app.js"></script>

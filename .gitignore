@@ -15,3 +15,9 @@ __pycache__/
 
 # Personal Claude reviewer persona (backed up outside this repo)
 .claude/agents/knitter.md
+
+# Personal testing checklist for the feature being worked on (see CLAUDE.md)
+docs/review-checklist.md
+# Scan readings saved on their own (OCR text of copyrighted patterns)
+*.hocr
+stitch-keeper-ocr*.json

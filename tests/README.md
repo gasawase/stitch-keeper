@@ -41,6 +41,10 @@ so nothing else needs to be running.
 | `08-ipad-layout` | The iPad layout at 1024×1366 |
 | `09-send-project` | Sending a project with its PDF as a file, adding it on another device, the replace question (Replace, Keep both, Cancel, Undo), a failed save, the Share fallback, crafted and oversized files, refusing wrong files |
 | `10-security` | The Content-Security-Policy and safe PDF opening |
+| `12-ocr-engine` | The scan reader (Tesseract.js in `lib/tesseract`) starts under the security policy and reads a line of text, with a confidence and box for every word |
+| `13-scan-reading` | Reading a scanned pattern: the notice and Read this scan button, progress, Stop, what's saved (the reading next to the PDF, a summary on the project), tidying it away, highlighting your size from what was read, blue boxes where it wasn't sure, and sending it to another device (checked on arrival, Undo after Replace), with a stand-in reader |
+| `14-ocrd-pdf` | PDFs the PC tool (or OCRmyPDF) already read: the attached reading or the Producer is recognized, the PDF's own text is used for highlighting, with the reminder, blue boxes, and "not checked yet" dots; an ordinary PDF isn't taken for a scan |
+| `15-check-numbers` | The "check the numbers" screen: opens by itself for a read scan, lists size lists, fixes, and unsure places with pictures; Looks right, Save fix, Undo; checks kept after a reload, cleared with a new PDF, cleaned when loaded from a file |
 
 ## Writing a browser test
 

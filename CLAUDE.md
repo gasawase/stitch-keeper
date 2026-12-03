@@ -1,6 +1,6 @@
 # Stitch Keeper: notes for Claude
 
-A personal knitting PWA (row counter + PDF pattern viewer). Vanilla JS with no build step; scripts load in order `sizes.js` → `pattern.js` → `app.js` and share globals. See README.md for features and layout.
+A personal knitting PWA (row counter + PDF pattern viewer). Vanilla JS with no build step; scripts load in order `sizes.js` → `ocr.js` → `transfer.js` → `pattern.js` → `app.js` and share globals. See README.md for features and layout.
 
 ## Every change
 - Add or update tests in `tests/` for every new feature or fix (see tests/README.md). Pure logic goes in a DOM-free file like `sizes.js` with unit tests; UI gets a browser test.

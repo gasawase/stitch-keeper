@@ -76,3 +76,23 @@ test('the file records when it was made', () => {
   assert.equal(T.readBundle(T.makeBundle({ id: 'p' }, null, 3, 555)).exported, 555);
   assert.equal(T.readBundle({ format: 'stitch-keeper-project', version: 1, project: {} }).exported, null);
 });
+
+test('a scanned PDF’s reading travels with it, and only with it', () => {
+  const reading = { version: 1, tool: 'stitch-keeper', engine: 'e', created: 'c', avg_conf: 90, pages: [{ page: 1, source: 'ocr', words: 1, avg_conf: 90, unsure: [], all_words: [['k2', 90, 0.1, 0.1, 0.05, 0.02]] }] };
+  const u8 = pdfBytes();
+  const bundle = T.makeBundle({ id: 'p1' }, { name: 'S.pdf', base64: T.bytesToBase64(u8) }, 3, 9, reading);
+  assert.deepEqual(Object.keys(bundle).slice(-2), ['ocr', 'pdf'], 'the PDF stays last');
+  const joined = JSON.parse(T.bundleParts(bundle).join(''));
+  assert.deepEqual(T.readBundle(joined).ocr, reading);
+  assert.equal(T.makeBundle({ id: 'p1' }, null, 3, 9, reading).ocr, null, 'no reading without its PDF');
+  assert.equal(T.readBundle({ ...joined, pdf: null }).ocr, null, 'a reading in a file without the PDF is ignored');
+  assert.equal(T.readBundle({ ...joined, ocr: 'text' }).ocr, null);
+  assert.equal(T.readBundle(T.makeBundle({ id: 'p1' }, { name: 'S.pdf', base64: T.bytesToBase64(u8) }, 3, 9)).ocr, null);
+});
+
+test('a bundled PDF’s name is kept a sane length', () => {
+  const doc = JSON.parse(JSON.stringify(T.makeBundle({ id: 'p1', name: 'Hat' }, { name: 'x'.repeat(5000), data: pdfBytes().buffer }, 4, 1)));
+  assert.equal(T.readBundle(doc).pdf.name.length, 200);
+  doc.pdf.name = '   ';
+  assert.equal(T.readBundle(doc).pdf.name, 'pattern.pdf', 'blank gets the default');
+});

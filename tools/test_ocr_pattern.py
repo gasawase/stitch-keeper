@@ -265,12 +265,92 @@ class Json(unittest.TestCase):
         sizes, entries, lists = ocr.analyze_pages([None, (PAGE_W, PAGE_H, filler(30))])
         self.assertEqual(entries[0], {"page": 1, "source": "text", "words": 0, "avg_conf": None,
                                       "unsure": [], "all_words": []})
+        self.assertEqual(entries[1]["picture_words"], [])
         self.assertEqual(entries[1]["source"], "ocr")
         self.assertIsNone(ocr.build_json([entries[0]], "x")["avg_conf"])
 
     def test_unknown_confidences_are_left_out_of_the_average(self):
         self.assertEqual(ocr.average_conf([{"conf": 90}, {"conf": -1}, {"conf": 80}]), 85.0)
         self.assertIsNone(ocr.average_conf([{"conf": -1}]))
+
+
+def photo(left=1700, top=300, rows=6, cols=5):
+    """A made-up photo: short, unsure 'words' like the OCR makes of a picture (as in ocr.test.mjs)."""
+    junk = ["AA", "Te", "|", "RN", "~", "ee", "7", "Ba", "ARAN", "=", "pe", "4"]
+    out = []
+    for r in range(rows):
+        for c in range(cols):
+            k = r * cols + c
+            out.append({"text": junk[k % len(junk)], "conf": 70 if k % 7 == 3 else (k * 13) % 45, "line": (5, 1, r),
+                        "left": left + c * 110, "top": top + r * 55, "width": 60, "height": 40})
+    return out
+
+
+def text_line(text, top, left=200, line=1, confs=None):
+    """A line of text with even word spacing (a real line's gaps are under a word's height)."""
+    out, x = [], left
+    for t in text.split(" "):
+        w = {"text": t, "conf": (confs or {}).get(t, 95), "line": (1, 1, line), "left": x, "top": top,
+             "width": 25 * len(t), "height": 40}
+        out.append(w)
+        x += w["width"] + 18
+    return out
+
+
+class Photos(unittest.TestCase):
+    """The same cases as ocr.test.mjs's photo tests."""
+
+    def test_noise_words_are_found_real_text_beside_them_is_not(self):
+        pic = photo()
+        text = (text_line("There are 70 (78, 86, 94) sts on the needles.", 300, confs={"70": 40})
+                + text_line("Knit 2 rounds.", 355, line=2)
+                + text_line("The heel flap is finished", 410, line=3, confs={"heel": 30}))
+        found = set(ocr.picture_words(text + pic, PAGE_W))
+        self.assertEqual([w["text"] for i, w in enumerate(text) if i in found], [])
+        missed = [w for i, w in enumerate(pic) if len(text) + i not in found]
+        self.assertLessEqual(len(missed), 3)
+        self.assertTrue(all(w["conf"] >= 50 for w in missed))
+        lone = {"text": "A", "conf": 95, "line": (5, 1, 9), "left": 1700, "top": 300 + 2 * 55, "width": 30, "height": 40}
+        found2 = set(ocr.picture_words(pic + [lone], PAGE_W))
+        self.assertGreaterEqual(len([i for i in range(len(pic)) if i in found2]), len(pic) - 3)
+        self.assertEqual(ocr.picture_words(text_line("Knit 2 rounds.", 300), PAGE_W), [])
+        self.assertEqual(ocr.picture_words([], PAGE_W), [])
+
+    def test_left_out_of_lists_flags_and_averages_but_every_word_is_saved(self):
+        pic = photo(top=1000, rows=8, cols=8)
+        text = (text_line("Cast on 12 (14) 16 (18) 20 sts.", 300)
+                + text_line("Knit 40 (42) 44 (46) 48 rows.", 355, line=2)
+                + text_line("Purl 4 (5) 6 (7) 8 sts.", 410, line=3) + filler(30))
+        sizes, entries, _ = ocr.analyze_pages([(PAGE_W, PAGE_H, text + pic)])
+        e = entries[0]
+        self.assertEqual(sizes, 5)
+        self.assertEqual(len(e["all_words"]), len(text) + len(pic))
+        self.assertGreaterEqual(len(e["picture_words"]), len(pic) - 3)
+        self.assertTrue(all(i >= len(text) for i in e["picture_words"]))
+        self.assertTrue(all(a["y"] < 1000 / PAGE_H for a in e["unsure"]))
+        self.assertGreater(e["avg_conf"], 90)
+        self.assertGreater(ocr.build_json(entries, "e")["avg_conf"], 90)
+        self.assertNotIn("ARAN", " ".join(r[0] for r in ocr.text_rows(e)))
+        self.assertEqual(ocr.text_rows({"all_words": [["a", 9, 0, 0, 0, 0]]}), [["a", 9, 0, 0, 0, 0]])
+
+
+class FlagsOnlyOnText(unittest.TestCase):
+    """The same case as ocr.test.mjs's 'flags: only on the page's text'."""
+
+    def test_photo_leftovers_are_not_flagged(self):
+        text = (text_line("Cast on 12 (14) 16 (18) 20 sts.", 300, confs={"16": 40, "(18)": 30})
+                + text_line("an inch/2.5cm.", 355, line=2, confs={"an": 9, "inch/2.5cm.": 9})[1:]
+                + filler(30))
+        leftovers = [
+            {"text": "33", "conf": 40, "line": (7, 1, 1), "left": 1800, "top": 1500, "width": 50, "height": 40},
+            {"text": "7", "conf": 20, "line": (7, 1, 2), "left": 600, "top": 1700, "width": 40, "height": 100},
+            {"text": "4", "conf": 30, "line": (7, 1, 3), "left": 200, "top": 1900, "width": 15, "height": 12},
+        ]
+        in_text = ocr.words_in_text(text + leftovers)
+        self.assertEqual(in_text[len(text):], [False, False, False])
+        self.assertTrue(all(in_text[:len(text)]))
+        flagged = [a["text"] for a in ocr.unsure_areas(PAGE_W, PAGE_H, text + leftovers)]
+        self.assertEqual(flagged, ["16 (18)", "inch/2.5cm."])
 
 
 class FindUnpaper(unittest.TestCase):
@@ -290,6 +370,50 @@ class FindUnpaper(unittest.TestCase):
                 mock.patch.dict(os.environ, {"ChocolateyInstall": choco}), \
                 mock.patch.object(ocr.shutil, "which", return_value=None):
             self.assertIsNone(ocr.find_unpaper())
+
+
+class Hardening(unittest.TestCase):
+    def test_ocrmypdf_command_keeps_files_from_being_options(self):
+        cmd = ocr.ocrmypdf_command("-evil.pdf", "@out.pdf", redo=False, clean=False)
+        i = cmd.index("--")
+        self.assertEqual(len(cmd) - i, 3, "the two files come right after --")
+        self.assertTrue(all(Path(p).is_absolute() for p in cmd[i + 1:]), "as full paths")
+        self.assertEqual(Path(cmd[-2]).name, "-evil.pdf")
+        self.assertIn("--skip-text", cmd)
+        self.assertIn("--redo-ocr", ocr.ocrmypdf_command("a.pdf", "b.pdf", redo=True, clean=True))
+        self.assertIn("--clean", ocr.ocrmypdf_command("a.pdf", "b.pdf", redo=True, clean=True))
+
+    def test_ocrmypdf_runs_in_its_work_folder_with_safe_path(self):
+        with tempfile.TemporaryDirectory() as work, \
+                mock.patch.object(ocr, "find_unpaper", return_value=None), \
+                mock.patch.object(ocr.subprocess, "run") as run:
+            run.return_value.returncode = 0
+            ocr.run_ocrmypdf("a.pdf", "b.pdf", False, work)
+            kwargs = run.call_args.kwargs
+            self.assertEqual(kwargs["cwd"], work)
+            self.assertEqual(kwargs["env"]["PYTHONSAFEPATH"], "1")
+
+    def test_output_is_never_overwritten_by_surprise(self):
+        with tempfile.TemporaryDirectory() as d:
+            src = Path(d) / "hat.pdf"
+            src.write_bytes(b"%PDF")
+            self.assertEqual(ocr.output_path(src, None, False, d).name, "hat (OCR).pdf")
+            (Path(d) / "hat (OCR).pdf").write_bytes(b"%PDF")
+            (Path(d) / "hat (OCR 2).pdf").write_bytes(b"%PDF")
+            self.assertEqual(ocr.output_path(src, None, False, d).name, "hat (OCR 3).pdf", "the default name gets a number")
+            taken = Path(d) / "hat (OCR).pdf"
+            with self.assertRaises(SystemExit):
+                ocr.output_path(src, str(taken), False, d)
+            self.assertEqual(ocr.output_path(src, str(taken), True, d), taken, "--force allows it")
+            with self.assertRaises(SystemExit):
+                ocr.output_path(src, str(src), True, d)
+
+    def test_ghostscript_version(self):
+        self.assertTrue(ocr.ghostscript_version_ok("10.04.0"))
+        self.assertTrue(ocr.ghostscript_version_ok("10.03.1\n"))
+        self.assertFalse(ocr.ghostscript_version_ok("10.02.1"))
+        self.assertFalse(ocr.ghostscript_version_ok("9.56"))
+        self.assertTrue(ocr.ghostscript_version_ok("unknown"), "can't tell: no warning")
 
 
 class GarbledText(unittest.TestCase):

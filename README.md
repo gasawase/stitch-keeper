@@ -27,7 +27,7 @@ A knitting companion web app for phone and tablet: a row counter and a pattern v
   - A list that doesn't have one number per size (a typo in the pattern) gets a dashed orange box so you can check it yourself.
   - **Tap your number** to use it: "15 more times" sets up a counter with 16 repeats, "every 6th round" a counter with a reminder, a row count becomes the section's goal, a length goes into the gauge calculator, or save the line to your notes.
   - The gauge is read from the pattern too.
-  - Scanned patterns (pictures of pages, with no text) can't be highlighted; the app tells you when that's the case.
+  - **Scanned patterns** (pictures of pages, with no text) can be read on the device, so your numbers are highlighted there too. See [Scanned patterns](#scanned-patterns).
 - Pinch or button zoom. Counter chips and the row counter stay on screen, in a side panel on iPad.
 
 **Data**
@@ -54,6 +54,18 @@ A knitting companion web app for phone and tablet: a row counter and a pattern v
 Run `node tests/run.mjs` (needs Node 18+ and Edge or Chrome). It runs the unit tests and then drives the real app in a headless browser.
 Add tests for each new feature, and run them before committing. See [tests/README.md](tests/README.md).
 
+## Scanned patterns
+A scanned pattern is just pictures of pages, so there's nothing to highlight until its text has been read. There are two ways:
+
+- **In the app:** open the pattern and tap **Read this scan**. The scan reader (Tesseract.js) is downloaded once (about 7 MB), then works offline. It takes about a minute for a 12-page pattern on a PC, longer on a tablet, and you can keep counting meanwhile. The reading is stored on the device next to the PDF and travels with it when you send the project.
+- **On the PC (optional):** drop the PDF onto `tools/ocr-pattern.bat` (needs Python, OCRmyPDF, Tesseract, and Ghostscript; the top of `tools/ocr_pattern.py` says how to install them). It saves a new PDF with text, in the `Patterns` folder, with its reading attached (it never replaces a PDF that's already there: a second run is saved as "(OCR 2)"). Keep Ghostscript updated, since it reads the PDFs you give it. Attach that PDF instead: the app recognizes it and needs no reading of its own. Its report lists the places worth checking.
+
+A scan reader can misread, so a read scan is marked as one:
+- A quiet note says to check your numbers against the page. Your highlighted numbers have a small **blue dot** until checked.
+- **Blue boxes** mark places the reader wasn't sure of (low confidence, or a `{`, `|`, `%`, or `Y2` among digits). Photos are left out, so their noise isn't flagged.
+- **Common slips are fixed automatically** and underlined in blue: `15 {16)` → `15 (16)`, `[sl 1, k1}` → `[sl 1, k1]`, `1l2` → `112`, `1O` → `10`, `2 1/2` → `2 ½`, and `42%` or `42Y2` → `42½` inside a size list. Tap one to see what was read.
+- **Check the numbers** opens by itself after reading (and from the note's **Check** button, the viewer's settings, or **Check** on a blue box's message). It lists every size list, fix, and doubtful place, each with a picture of that part of the page above what was read. Tap **Looks right**, or type what the page says and **Save fix**: the page's marks follow at once, and checks are saved with the project. A list the reader missed entirely can be typed in and placed with a tap; your number from it is shown there.
+
 ## Saving a web pattern as a PDF
 Some free patterns only exist as blog posts. `tools/web_to_pdf.py` saves one as a clean PDF that you can attach to a project.
 It keeps the title, text, photos, and charts, and drops menus, ads, pop-ups, and share buttons.
@@ -69,11 +81,13 @@ It needs Python and Microsoft Edge or Google Chrome. PDFs go in the `Patterns` f
 - `index.html`: every screen and dialog
 - `app.js`: projects, sections, counters, undo, storage, backup
 - `sizes.js`: reading size lists, "Sizes … only" sections, the gauge, and what a number means (no DOM, so it's unit tested in Node)
-- `pattern.js`: the PDF viewer, highlight bar, size marks, PDF storage
+- `ocr.js`: reading scanned patterns: what the scan reader may have misread, photos, fixing common slips, and the saved reading's shape (no DOM, unit tested in Node; the same rules as `tools/ocr_pattern.py`)
+- `pattern.js`: the PDF viewer, highlight bar, size marks, PDF storage, the scan reader, and the "check the numbers" screen
 - `transfer.js`: the project file for sending one project and its PDF to another device (no DOM, unit tested in Node)
 - `tests/`: automated tests (see [tests/README.md](tests/README.md))
 - `sw.js`: the offline cache
 - `lib/pdfjs`: pdf.js 3.11.174, chosen so older iPads are supported
+- `lib/tesseract`: Tesseract.js 7.0.0 and its English data, the scan reader (downloaded the first time a scan is read; see its README)
 
 ## Roadmap
 1. ~~Row counter~~ ✅

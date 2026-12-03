@@ -24,7 +24,9 @@ function pdfString(text) {
 }
 
 // pages: arrays of lines (strings), or { draw: '<raw PDF drawing ops>' } for a page with no text.
-function makePdf(pages) {
+// producer: the Producer in the PDF's info (OCRmyPDF sets one). attachments: { name: text }, embedded
+// files like the PC OCR tool's stitch-keeper-ocr.json (plain ASCII text).
+function makePdf(pages, { producer = null, attachments = {} } = {}) {
   const objects = [];
   const add = (body) => { objects.push(body); return objects.length; };
   const catalog = add(null);
@@ -40,7 +42,13 @@ function makePdf(pages) {
     const content = add(`<< /Length ${Buffer.byteLength(ops, 'latin1')} >>\nstream\n${ops}\nendstream`);
     return add(`<< /Type /Page /Parent ${pagesObj} 0 R /MediaBox [0 0 612 842] /Resources << /Font << /F1 ${font} 0 R >> >> /Contents ${content} 0 R >>`);
   });
-  objects[catalog - 1] = `<< /Type /Catalog /Pages ${pagesObj} 0 R >>`;
+  const files = Object.entries(attachments).map(([name, text]) => {
+    const data = add(`<< /Type /EmbeddedFile /Subtype /application#2Fjson /Length ${Buffer.byteLength(text, 'latin1')} >>\nstream\n${text}\nendstream`);
+    return [name, add(`<< /Type /Filespec /F ${pdfString(name)} /UF ${pdfString(name)} /EF << /F ${data} 0 R >> >>`)];
+  });
+  const names = files.length ? ` /Names << /EmbeddedFiles << /Names [${files.map(([n, f]) => `${pdfString(n)} ${f} 0 R`).join(' ')}] >> >>` : '';
+  const info = producer ? add(`<< /Producer ${pdfString(producer)} >>`) : null;
+  objects[catalog - 1] = `<< /Type /Catalog /Pages ${pagesObj} 0 R${names} >>`;
   objects[pagesObj - 1] = `<< /Type /Pages /Kids [${kids.map((k) => `${k} 0 R`).join(' ')}] /Count ${kids.length} >>`;
 
   let pdf = '%PDF-1.4\n%\xe2\xe3\xcf\xd3\n';
@@ -52,7 +60,7 @@ function makePdf(pages) {
   const xref = Buffer.byteLength(pdf, 'latin1');
   pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
   pdf += offsets.map((o) => `${String(o).padStart(10, '0')} 00000 n \n`).join('');
-  pdf += `trailer\n<< /Size ${objects.length + 1} /Root ${catalog} 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  pdf += `trailer\n<< /Size ${objects.length + 1} /Root ${catalog} 0 R${info ? ` /Info ${info} 0 R` : ''} >>\nstartxref\n${xref}\n%%EOF\n`;
   return Buffer.from(pdf, 'latin1');
 }
 
@@ -113,13 +121,62 @@ const fixtures = {
       'sizes L,XL: k1, skp, knit to end.',
     ],
   ],
+  // A scanned pattern that the PC tool has read: OCRmyPDF's text, its Producer, and the tool's reading
+  // attached (stitch-keeper-ocr.json), with one unsure place on line 3 ("15 {16)"). 5 sizes.
+  'ocrd.pdf': {
+    producer: 'ocrmypdf 16.4.2 / Tesseract OCR-hOCR 5.4.0',
+    pages: [[
+      'FIXTURE SCANNED HAT (made-up test pattern)',
+      'Sizes XS (S, M, L, XL)',
+      'Cast on 12 (14) 15 {16) 17 sts.',
+      'Work 40 (42) 44 (46) 48 rows.',
+      'Knit 88 (88) 92 (96) 104 sts.',
+      ...filler(1, 20),
+    ]],
+    attachments: { 'stitch-keeper-ocr.json': JSON.stringify({
+      version: 1, tool: 'ocr_pattern.py', engine: 'tesseract 5.4.0 (OCRmyPDF 16.4.2)', created: '2026-12-01T12:00:00Z', avg_conf: 91.5,
+      pages: [{
+        page: 1, source: 'ocr', words: 3, avg_conf: 91.5, picture_words: [],
+        // line 3's text sits about 81 to 92 points from the top of the 842-point page
+        unsure: [{ x: 0.2, y: 0.0962, w: 0.15, h: 0.0143, text: '15 {16)', conf: 60, reason: "low confidence; '{' or '}' next to digits" }],
+        all_words: [['Cast', 96, 0.0915, 0.0962, 0.05, 0.0143], ['on', 96, 0.15, 0.0962, 0.03, 0.0143], ['12', 96, 0.19, 0.0962, 0.03, 0.0143]],
+      }],
+    }) },
+  },
+  // OCRmyPDF's output without the tool's reading: only its Producer says it came from a scan. 3 sizes.
+  'ocrd-plain.pdf': {
+    producer: 'ocrmypdf 16.4.2 / Tesseract OCR-hOCR 5.4.0',
+    pages: [[
+      'FIXTURE SCANNED SCARF (made-up test pattern)',
+      'Cast on 30 (40) 50 sts.',
+      'Knit 10 (12) 14 rows.',
+      'Purl 2 (3) 4 rows.',
+      ...filler(1, 20),
+    ]],
+  },
+  // OCRmyPDF's output with guesses to ask about: "%" may be ½, ¼, or ¾, and "1l2" may be 112 or 1/2. 5 sizes.
+  'ocrd-guess.pdf': {
+    producer: 'ocrmypdf 16.4.2 / Tesseract OCR-hOCR 5.4.0',
+    pages: [[
+      'FIXTURE SCANNED COWL (made-up test pattern)',
+      'Chest 34% (36%) 39 (41) 43 in.',
+      'Knit 10 (12) 14 (16) 18 sts.',
+      'Work 1l2 rows.',
+      ...filler(1, 20),
+    ]],
+  },
+  // A two-page scan, pictures only: for a read that's cut off and carries on.
+  'scanned-two.pdf': [
+    { draw: '0.8 g 56 600 500 180 re f 0.2 g 80 640 300 20 re f' },
+    { draw: '0.8 g 56 600 500 180 re f 0.2 g 80 680 420 20 re f' },
+  ],
   // A scanned pattern: pictures only, no text to read.
   'scanned.pdf': [
     { draw: '0.8 g 56 600 500 180 re f 0.2 g 80 640 300 20 re f 80 680 420 20 re f' },
   ],
 };
 
-for (const [name, pages] of Object.entries(fixtures)) {
-  writeFileSync(join(here, name), makePdf(pages));
+for (const [name, spec] of Object.entries(fixtures)) {
+  writeFileSync(join(here, name), Array.isArray(spec) ? makePdf(spec) : makePdf(spec.pages, spec));
   console.log('wrote', name);
 }

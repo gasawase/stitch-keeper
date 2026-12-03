@@ -1,0 +1,74 @@
+%PDF-1.4
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R /Names << /EmbeddedFiles << /Names [(stitch-keeper-ocr.json) 7 0 R] >> >> >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [5 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+4 0 obj
+<< /Length 975 >>
+stream
+BT /F1 11 Tf 14 TL 56 780 Td
+(FIXTURE SCANNED HAT \(made-up test pattern\)) Tj T*
+(Sizes XS \(S, M, L, XL\)) Tj T*
+(Cast on 12 \(14\) 15 {16\) 17 sts.) Tj T*
+(Work 40 \(42\) 44 \(46\) 48 rows.) Tj T*
+(Knit 88 \(88\) 92 \(96\) 104 sts.) Tj T*
+(Round 1: knit all stitches.) Tj T*
+(Round 2: knit all stitches.) Tj T*
+(Round 3: knit all stitches.) Tj T*
+(Round 4: knit all stitches.) Tj T*
+(Round 5: knit all stitches.) Tj T*
+(Round 6: knit all stitches.) Tj T*
+(Round 7: knit all stitches.) Tj T*
+(Round 8: knit all stitches.) Tj T*
+(Round 9: knit all stitches.) Tj T*
+(Round 10: knit all stitches.) Tj T*
+(Round 11: knit all stitches.) Tj T*
+(Round 12: knit all stitches.) Tj T*
+(Round 13: knit all stitches.) Tj T*
+(Round 14: knit all stitches.) Tj T*
+(Round 15: knit all stitches.) Tj T*
+(Round 16: knit all stitches.) Tj T*
+(Round 17: knit all stitches.) Tj T*
+(Round 18: knit all stitches.) Tj T*
+(Round 19: knit all stitches.) Tj T*
+(Round 20: knit all stitches.) Tj T*
+ET
+endstream
+endobj
+5 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 842] /Resources << /Font << /F1 3 0 R >> >> /Contents 4 0 R >>
+endobj
+6 0 obj
+<< /Type /EmbeddedFile /Subtype /application#2Fjson /Length 464 >>
+stream
+{"version":1,"tool":"ocr_pattern.py","engine":"tesseract 5.4.0 (OCRmyPDF 16.4.2)","created":"2026-12-01T12:00:00Z","avg_conf":91.5,"pages":[{"page":1,"source":"ocr","words":3,"avg_conf":91.5,"picture_words":[],"unsure":[{"x":0.2,"y":0.0962,"w":0.15,"h":0.0143,"text":"15 {16)","conf":60,"reason":"low confidence; '{' or '}' next to digits"}],"all_words":[["Cast",96,0.0915,0.0962,0.05,0.0143],["on",96,0.15,0.0962,0.03,0.0143],["12",96,0.19,0.0962,0.03,0.0143]]}]}
+endstream
+endobj
+7 0 obj
+<< /Type /Filespec /F (stitch-keeper-ocr.json) /UF (stitch-keeper-ocr.json) /EF << /F 6 0 R >> >>
+endobj
+8 0 obj
+<< /Producer (ocrmypdf 16.4.2 / Tesseract OCR-hOCR 5.4.0) >>
+endobj
+xref
+0 9
+0000000000 65535 f 
+0000000015 00000 n 
+0000000138 00000 n 
+0000000195 00000 n 
+0000000292 00000 n 
+0000001318 00000 n 
+0000001444 00000 n 
+0000002008 00000 n 
+0000002121 00000 n 
+trailer
+<< /Size 9 /Root 1 0 R /Info 8 0 R >>
+startxref
+2197
+%%EOF

@@ -90,6 +90,26 @@ function sizeHeadings(str) {
   return found;
 }
 
+// Size names from older patterns' ways of saying them, as arrays of names:
+//   "To fit bust 32 (34, 36, 38) in"  → 32 bust, 34 bust, 36 bust, 38 bust
+//   "Directions are for size 12. Changes for sizes 14 and 16 are in parentheses." → 12, 14, 16
+function vintageSizeNames(str) {
+  const found = [];
+  for (const m of str.matchAll(/\bto\s+fit\s+(bust|chest|hips?|waist)\s*(?:sizes?\s*)?[-–:]?\s*/gi)) {
+    const labels = readLabels(str, m.index + m[0].length);
+    if (labels.length < 2) continue;
+    const part = m[1].toLowerCase();
+    found.push(labels.map((l) => (isDash(l.label) ? l.label : `${l.label.replace(/\s?(?:"|”|″|in|cm)$/i, '')} ${part}`)));
+  }
+  const directions = /\bdirections?\s+(?:are\s+)?(?:given\s+)?for\s+(?:the\s+)?(?:smallest\s+)?size\s+(\S+?)[.;,]?\s+(?:the\s+)?changes?\s+for\s+(?:the\s+)?(?:larger\s+)?sizes?\s+/gi;
+  for (const m of str.matchAll(directions)) {
+    const first = m[1].replace(/[.;,:]$/, '');
+    const rest = readLabels(str, m.index + m[0].length);
+    if (labelKind(first) && labelKind(first) !== 'dash' && rest.length >= 1) found.push([first, ...rest.map((l) => l.label)]);
+  }
+  return found;
+}
+
 /*
  * Works out which sizes a pattern comes in, from the text of its pages (an array of strings).
  * Returns { labels, count } (labels may be null when only the number of sizes is known),
@@ -99,8 +119,7 @@ function detectSizeInfo(pages) {
   // 1. A "Sizes XS (S) M (L) ..." line near the start: take the longest one.
   let best = null;
   pages.slice(0, 4).forEach((str) => {
-    for (const h of sizeHeadings(str)) {
-      const names = h.labels.map((l) => l.label);
+    for (const names of sizeHeadings(str).map((h) => h.labels.map((l) => l.label)).concat(vintageSizeNames(str))) {
       if (names.some(isDash)) continue;
       if (!best || names.length > best.length) best = names;
     }
@@ -374,5 +393,5 @@ function explainNumber(str, hit, hits = []) {
 
 // Lets the test runner (Node) load this file too; in the browser these are plain globals.
 if (typeof module !== 'undefined') {
-  module.exports = { sizeValue, labelKind, readLabels, sizeHeadings, detectSizeInfo, mostCommonListLength, sizeListRegexes, findSizeLists, findSizeHits, sectionPositions, lastSectionNames, parseGauge, explainNumber, escapeRegex };
+  module.exports = { sizeValue, labelKind, readLabels, sizeHeadings, vintageSizeNames, detectSizeInfo, mostCommonListLength, sizeListRegexes, findSizeLists, findSizeHits, sectionPositions, lastSectionNames, parseGauge, explainNumber, escapeRegex };
 }
