@@ -28,3 +28,4 @@ A personal knitting PWA (row counter + PDF pattern viewer). Vanilla JS with no b
 
 ## Planned work
 - Scanned patterns (OCR on the PC, flags, and a "check the numbers" screen): follow `docs/ocr-plan.md` step by step.
+- Reading sizes in more real patterns, round 2 (the yellow flags and Elizabeth's 29 patterns): `docs/round-2-plan.md`. It's a plan only, and its "Decisions waiting for you" need answers before anything is built. Round 1 and Elizabeth's reports are in `docs/pattern-fixes-progress.md`.
