@@ -12,6 +12,8 @@ A personal knitting PWA (row counter + PDF pattern viewer). Vanilla JS with no b
 - For each new feature, keep a running list of things for the user to check during their own testing and review, in `docs/review-checklist.md` inside that feature's branch and worktree folder.
 - Add to it as you go (what changed, where to look, what should happen, and edge cases worth poking at), and tell the user when you add items.
 - Never commit it: `docs/review-checklist.md` is in `.gitignore`. Since ignored files aren't copied into a new worktree, start a fresh one for each feature.
+- When the feature is merged into `main` (and before removing its worktree), copy its checklist into a new `##` section of the combined checklist, `review-checklist.md` at the root of the main folder. Keep each section's unticked items; the user ticks them there.
+- Never commit the combined checklist either. It's ignored through `.git/info/exclude` (on this computer only), not `.gitignore`, so it never shows up in git at all.
 
 ## Things that break easily
 - **No regex lookbehind** (`(?<=` / `(?<!`) anywhere: it's a syntax error on iPad Safari before 16.4 and would break the whole file.
