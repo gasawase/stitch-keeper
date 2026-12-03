@@ -55,7 +55,7 @@ Run `node tests/run.mjs` (needs Node 18+ and Edge or Chrome). It runs the unit t
 Add tests for each new feature, and run them before committing. See [tests/README.md](tests/README.md).
 
 ## Scanned patterns
-A scanned pattern is just pictures of pages, so there's nothing to highlight until its text has been read. There are two ways:
+A scanned pattern is just pictures of pages, so there's nothing to highlight until its text has been read. Everything this can do is listed in [docs/scanned-patterns.md](docs/scanned-patterns.md). There are two ways:
 
 - **In the app:** open the pattern and tap **Read this scan**. The scan reader (Tesseract.js) is downloaded once (about 7 MB), then works offline. It takes about a minute for a 12-page pattern on a PC, longer on a tablet, and you can keep counting meanwhile. The reading is stored on the device next to the PDF and travels with it when you send the project.
 - **On the PC (optional):** drop the PDF onto `tools/ocr-pattern.bat` (needs Python, OCRmyPDF, Tesseract, and Ghostscript; the top of `tools/ocr_pattern.py` says how to install them). It saves a new PDF with text, in the `Patterns` folder, with its reading attached (it never replaces a PDF that's already there: a second run is saved as "(OCR 2)"). Keep Ghostscript updated, since it reads the PDFs you give it. Attach that PDF instead: the app recognizes it and needs no reading of its own. Its report lists the places worth checking.
@@ -64,7 +64,7 @@ A scan reader can misread, so a read scan is marked as one:
 - A quiet note says to check your numbers against the page. Your highlighted numbers have a small **blue dot** until checked.
 - **Blue boxes** mark places the reader wasn't sure of (low confidence, or a `{`, `|`, `%`, or `Y2` among digits). Photos are left out, so their noise isn't flagged.
 - **Common slips are fixed automatically** and underlined in blue: `15 {16)` → `15 (16)`, `[sl 1, k1}` → `[sl 1, k1]`, `1l2` → `112`, `1O` → `10`, `2 1/2` → `2 ½`, and `42%` or `42Y2` → `42½` inside a size list. Tap one to see what was read.
-- **Check the numbers** opens by itself after reading (and from the note's **Check** button, the viewer's settings, or **Check** on a blue box's message). It lists every size list, fix, and doubtful place, each with a picture of that part of the page above what was read. Tap **Looks right**, or type what the page says and **Save fix**: the page's marks follow at once, and checks are saved with the project. A list the reader missed entirely can be typed in and placed with a tap; your number from it is shown there.
+- **Check the numbers** opens from **Check now** (offered after reading and in the note), the viewer's settings, or from **Check** on a blue box's message. It lists every size list, fix, and doubtful place, each with a picture of that part of the page above what was read. Tap **Looks right**, or type what the page says and **Save fix**: the page's marks follow at once, and checks are saved with the project. A list the reader missed entirely can be typed in and placed with a tap; your number from it is shown there.
 
 ## Saving a web pattern as a PDF
 Some free patterns only exist as blog posts. `tools/web_to_pdf.py` saves one as a clean PDF that you can attach to a project.
