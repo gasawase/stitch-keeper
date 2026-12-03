@@ -83,10 +83,22 @@ function deletePatternFile(projectId) {
 }
 
 // Removes stored PDFs whose project no longer exists (after deletes or a restore).
+// Not when the saved projects couldn't be read (they may come back from the kept copy), and never
+// those of the projects kept from before a restore (in case the wrong backup was picked).
 async function reconcilePatterns() {
+  if (typeof loadProblem !== 'undefined' && loadProblem) return;
   try {
+    const kept = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (key && key.startsWith('stitch-keeper:unreadable-')) return; // a copy that couldn't be read
+    }
+    try {
+      const before = JSON.parse(localStorage.getItem('stitch-keeper:before-restore') || 'null');
+      if (before && Array.isArray(before.projects)) before.projects.forEach((p) => p && kept.push(p.id));
+    } catch (err) { /* nothing kept */ }
     const keys = await patternDb('readonly', (s) => s.getAllKeys());
-    const ids = new Set(state.projects.map((p) => p.id));
+    const ids = new Set(state.projects.map((p) => p.id).concat(kept));
     for (const key of keys) if (!ids.has(key)) await deletePatternFile(key);
   } catch (err) {
     console.warn('Could not tidy stored patterns', err);

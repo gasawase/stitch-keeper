@@ -65,3 +65,19 @@ const keys = Object.keys(localStorage);
 ok(keys.some((k) => k.startsWith('stitch-keeper:unreadable-')), 'unreadable data is copied aside');
 eq(localStorage.getItem('stitch-keeper:v1'), '{not json', 'and is not overwritten on load');
 ok(q('#toast').classList.contains('show'), 'you are told about it');
+
+// Stored PDFs aren't tidied away while the saved projects couldn't be read (they may come back)
+await putPatternFile('gone-project', { name: 'gone.pdf', data: new ArrayBuffer(4) });
+ok(loadProblem, 'the load problem is known');
+await reconcilePatterns();
+ok(await getPatternFile('gone-project'), 'nothing is tidied away when the saved projects couldn’t be read');
+loadProblem = null;
+await reconcilePatterns();
+ok(await getPatternFile('gone-project'), 'nor while an unreadable copy is kept');
+for (const k of Object.keys(localStorage)) if (k.startsWith('stitch-keeper:unreadable-')) localStorage.removeItem(k);
+localStorage.setItem('stitch-keeper:before-restore', JSON.stringify({ projects: [{ id: 'gone-project' }] }));
+await reconcilePatterns();
+ok(await getPatternFile('gone-project'), 'nor the PDF of a project kept from before a restore');
+localStorage.removeItem('stitch-keeper:before-restore');
+await reconcilePatterns();
+eq(await getPatternFile('gone-project'), undefined, 'once nothing could need it, it is tidied away');
