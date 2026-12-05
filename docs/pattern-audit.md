@@ -1,5 +1,11 @@
 # Pattern audit (December 2026)
 
+> **Snapshot from before round 1 (December 1, 2026).** Many verdicts below are out of date: round 1
+> fixed most of the ❌ and ⚠️ rows, and round 2 is fixing more. For where things stand now, see
+> [pattern-fixes-progress.md](pattern-fixes-progress.md) and [round-2-plan.md](round-2-plan.md).
+> The fix plan written from this audit was replaced by those two, and removed; it is in git history
+> (commit c44aac1, `docs/pattern-fixes-plan.md`).
+
 How well Stitch Keeper reads the 54 PDFs in `Patterns/`. Each PDF was attached in the test browser.
 For each one I recorded what `analyzePattern()` stored, then chose a middle size and counted the
 `findSizeHits()` hits on every page. A second, looser search looked for size-like runs that got no

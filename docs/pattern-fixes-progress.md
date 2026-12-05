@@ -222,7 +222,7 @@ them to check the text is found (and, once fixed, Dorm Boots' names Sm, M/L, XL)
 # Pattern fixes: red flags (progress notes)
 
 Fixes for the red flags Grandma Elizabeth found in `Patterns/`, cross-checked with the earlier
-machine audit (`../stitch-keeper-pattern-audit/docs/pattern-audit.md`, uncommitted there).
+machine audit ([pattern-audit.md](pattern-audit.md)).
 Only app-side red flags are in scope; yellow and beige flags wait for the owner.
 Nothing is committed yet (commit only when asked). All tests pass after each step.
 
